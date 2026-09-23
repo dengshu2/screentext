@@ -1,0 +1,11 @@
+{
+  "name": "screentext",
+  "version": "1.0.0",
+  "description": "Move text out of a remote desktop via screenshots: text -> black/white dot-matrix image -> paste screenshot -> text",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "build": "node build.js",
+    "test": "node test/node-test.js"
+  }
+}

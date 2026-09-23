@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><title>harness</title>
+<body style="margin:0">
+<iframe id="tx" src="../sender.html" style="width:1920px;height:1040px;border:0"></iframe>
+<iframe id="rx" src="../receiver.html" style="width:900px;height:600px;border:0"></iframe>
+<script>
+// run(opts): generate text, render via sender, distort, feed receiver; returns result summary
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+function makeText(n){const pool='的一是在不了有和人这中大为上个国我以要他时来用们生到作地于出就分对成会可主发年动同工也能下过子说产种面而方后多定行学法所民得经十三之进着等部度家电力里如水化高自二理起小物现实加量都两体制机当使点从业本去把性好应开它合还因由其些然前外天政四日那社义事平形相全表间样与关各重新线内数正心反你明看原又么利比或但质气第向道命此变条只没结解问意建月公无系军很情者最立代想已通并提直题党程展五果料象员革位入常文总次品式活设及管特件长求老头基资边流路级少图山统接知较将组见计别她手角期根论运农指几九区强放决西被干做必战先回则任取据处理府研质';let s='';while(s.length<n){s+=pool[(Math.random()*pool.length)|0];if(Math.random()<0.06)s+='，';if(Math.random()<0.02)s+='。\n';}return s.slice(0,n);}
+async function run({chars=10000, cell=3, ecc=32, jpeg=0, scale=1, pad=true}={}){
+  const T=tx.contentWindow, R=rx.contentWindow, td=T.document;
+  R.document.getElementById('reset').click();
+  const text=makeText(chars);
+  td.getElementById('txt').value=text; td.getElementById('txt').dispatchEvent(new Event('input'));
+  td.getElementById('cell').value=cell; td.getElementById('ecc').value=ecc;
+  td.getElementById('go').click(); await sleep(300);
+  const st=T.STX_TX.state, n=st.frames.length, info=td.getElementById('finfo').textContent;
+  for(let i=0;i<n;i++){
+    if(i>0) td.getElementById('next').click(); else { /* already frame 0 */ }
+    await sleep(50);
+    const src=T.STX_TX.canvas;
+    // compose a "screenshot": UI clutter around the code
+    const c=document.createElement('canvas'); c.width=Math.round((src.width+(pad?300:0))*scale); c.height=Math.round((src.height+(pad?200:0))*scale);
+    const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
+    if(pad){ x.fillStyle='#223'; x.fillRect(0,0,c.width,40*scale); x.fillStyle='#444'; x.font=(14*scale)+'px sans-serif';
+      for(let k=0;k<30;k++) x.fillText('文本干扰 clutter ■■□□■ '+k, 10*scale, (60+k*18)*scale); }
+    x.imageSmoothingEnabled = scale!==1; x.drawImage(src,(pad?250:0)*scale,(pad?120:0)*scale,src.width*scale,src.height*scale);
+    const blob=await new Promise(r=>c.toBlob(r, jpeg?'image/jpeg':'image/png', jpeg||undefined));
+    R.STX_RX.handle(blob,'frame'+i);
+  }
+  for(let k=0;k<100 && R.STX_RX.output!==text;k++) await sleep(100);
+  td.getElementById('back').click();
+  const log=[...R.document.querySelectorAll('#log li')].map(l=>l.textContent).reverse();
+  return {ok:R.STX_RX.output===text, frames:n, info, log};
+}
+</script>

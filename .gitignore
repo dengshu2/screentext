@@ -1,0 +1,4 @@
+.claude/
+test/dbg.js
+node_modules/
+*.log

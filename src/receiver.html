@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>屏幕传文 · 接收端</title>
+<style>
+  :root { --fg:#1d1f23; --muted:#6b7078; --line:#d9dce1; --bg:#f6f7f9; --card:#fff; --accent:#2457d6; --ok:#1e8e3e; --bad:#c0392b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
+  h1 { font-size: 18px; margin: 0; }
+  .sub { color: var(--muted); margin: 2px 0 0; }
+  #drop { border: 2px dashed var(--line); border-radius: 10px; background: var(--card); padding: 28px 16px; text-align: center; cursor: pointer; }
+  #drop.over { border-color: var(--accent); background: #eef3ff; }
+  #drop b { font-size: 16px; }
+  #drop p { margin: 6px 0 0; color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .grow { margin-right: auto; }
+  button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  #progress { font-variant-numeric: tabular-nums; }
+  #slots { display: flex; flex-wrap: wrap; gap: 4px; }
+  #slots span { width: 22px; height: 22px; border-radius: 4px; background: #e6e8eb; font-size: 11px; display: grid; place-items: center; color: var(--muted); }
+  #slots span.got { background: var(--ok); color: #fff; }
+  #log { list-style: none; margin: 0; padding: 0; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+  #log li { padding: 6px 10px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); }
+  #log li.ok { border-left: 4px solid var(--ok); }
+  #log li.bad { border-left: 4px solid var(--bad); }
+  textarea { width: 100%; min-height: 280px; padding: 12px; font: 14px/1.6 inherit; font-family: inherit; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--card); color: var(--fg); resize: vertical; }
+  details summary { cursor: pointer; color: var(--muted); }
+  #dbg { max-width: 100%; border: 1px solid var(--line); margin-top: 8px; background: #fff; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>屏幕传文 · 接收端</h1>
+    <p class="sub">对远程桌面里发送端显示的点阵截图，然后在本页按 Ctrl+V 粘贴。多张时按任意顺序粘贴，收齐后自动还原。</p>
+  </div>
+
+  <div id="drop" tabindex="0">
+    <b>Ctrl+V 粘贴截图</b>
+    <p>也可以把图片拖到这里，或点击选择图片文件（可多选）。截图建议用 Win+Shift+S，保存 PNG 格式最好。</p>
+    <input type="file" id="file" accept="image/*" multiple hidden>
+  </div>
+
+  <div class="row">
+    <span id="progress" class="grow muted">等待截图…</span>
+    <button id="reset">清空重来</button>
+  </div>
+  <div id="slots"></div>
+  <ul id="log"></ul>
+
+  <div class="row">
+    <span class="grow" id="rinfo"></span>
+    <button id="copy" class="primary" disabled>复制全文</button>
+    <button id="save" disabled>另存为 .txt</button>
+  </div>
+  <textarea id="out" readonly placeholder="还原出的文本会显示在这里"></textarea>
+
+  <details>
+    <summary>调试：最近一张截图的识别结果</summary>
+    <canvas id="dbg" width="1" height="1"></canvas>
+  </details>
+</main>
+
+<script>/*@@CORE@@*/</script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var drop = $('drop'), log = $('log'), out = $('out'), progress = $('progress'), slots = $('slots'), dbg = $('dbg');
+  var session = null, seq = 0, queue = Promise.resolve();
+
+  function kb(n) { return n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB'; }
+  function addLog(ok, text) {
+    var li = document.createElement('li');
+    li.className = ok ? 'ok' : 'bad';
+    li.textContent = (ok ? '✓ ' : '✗ ') + text;
+    log.insertBefore(li, log.firstChild);
+  }
+
+  function reset() {
+    session = null; log.innerHTML = ''; slots.innerHTML = ''; out.value = ''; $('rinfo').textContent = '';
+    progress.textContent = '等待截图…'; $('copy').disabled = $('save').disabled = true;
+  }
+  $('reset').addEventListener('click', reset);
+
+  function renderSlots() {
+    slots.innerHTML = '';
+    if (!session || session.count < 2) return;
+    for (var i = 0; i < session.count; i++) {
+      var s = document.createElement('span');
+      s.textContent = i + 1;
+      if (session.parts[i]) s.className = 'got';
+      slots.appendChild(s);
+    }
+  }
+
+  function loadImage(blob) {
+    if (window.createImageBitmap) return createImageBitmap(blob);
+    return new Promise(function (res, rej) {
+      var im = new Image(); im.onload = function () { res(im); }; im.onerror = rej; im.src = URL.createObjectURL(blob);
+    });
+  }
+
+  function drawDebug(bmp, res) {
+    var scale = Math.min(1, 940 / bmp.width);
+    dbg.width = Math.round(bmp.width * scale); dbg.height = Math.round(bmp.height * scale);
+    var ctx = dbg.getContext('2d');
+    ctx.drawImage(bmp, 0, 0, dbg.width, dbg.height);
+    if (!res.rect) return;
+    var R = res.rect;
+    ctx.strokeStyle = '#e53935'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    [R.TL, R.TR, R.BR, R.BL].forEach(function (p, i) { ctx[i ? 'lineTo' : 'moveTo'](p.x * scale, p.y * scale); });
+    ctx.closePath(); ctx.stroke();
+    ctx.fillStyle = '#e53935'; ctx.font = '12px sans-serif';
+    ctx.fillText(res.cols + '×' + res.rows + ' 格，约 ' + R.u.toFixed(2) + ' px/格', R.TL.x * scale + 4, R.TL.y * scale - 6);
+  }
+
+  function handle(blob, label) {
+    queue = queue.then(function () {
+      progress.textContent = '识别中…';
+      return loadImage(blob).then(function (bmp) {
+        return new Promise(function (r) { setTimeout(r, 16); }).then(function () {
+          var c = document.createElement('canvas');
+          c.width = bmp.width; c.height = bmp.height;
+          var ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(bmp, 0, 0);
+          var t0 = performance.now();
+          var res = STX.decodeImage(ctx.getImageData(0, 0, c.width, c.height));
+          var ms = Math.round(performance.now() - t0);
+          drawDebug(bmp, res);
+          if (res.error) { addLog(false, label + '（' + bmp.width + '×' + bmp.height + '）：' + res.error); updateProgress(); return; }
+          accept(res, label, ms);
+        });
+      }).catch(function (e) { addLog(false, label + '：无法读取图片 ' + (e && e.message || '')); updateProgress(); });
+    });
+  }
+
+  function accept(res, label, ms) {
+    var f = res.frame;
+    if (!session || session.id !== f.session || session.total !== f.total || session.crc !== f.crc) {
+      if (session && !session.done) addLog(false, '检测到新的一组内容，已丢弃之前未收齐的截图');
+      session = { id: f.session, count: f.count, total: f.total, crc: f.crc, flags: f.flags, parts: {}, done: false };
+      out.value = ''; $('rinfo').textContent = ''; $('copy').disabled = $('save').disabled = true;
+    }
+    var dup = !!session.parts[f.idx];
+    session.parts[f.idx] = f;
+    addLog(true, label + '：第 ' + (f.idx + 1) + '/' + f.count + ' 张' + (dup ? '（重复）' : '') + '，' + res.cols + '×' + res.rows +
+      ' 格，纠错 ' + (f.nsym / 255 * 100).toFixed(1) + '%，修正 ' + f.corrected + ' 字节，' + ms + ' ms');
+    renderSlots();
+    updateProgress();
+    if (!session.done && Object.keys(session.parts).length === session.count) finish();
+  }
+
+  function updateProgress() {
+    if (!session) { progress.textContent = '等待截图…'; return; }
+    var got = Object.keys(session.parts).length;
+    progress.textContent = session.done ? '已完成' : ('已收到 ' + got + ' / ' + session.count + ' 张' + (got < session.count ? '，继续粘贴其余截图' : ''));
+  }
+
+  function inflate(bytes) {
+    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Response(stream).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  }
+
+  function finish() {
+    var buf = new Uint8Array(session.total);
+    for (var k in session.parts) { var p = session.parts[k]; buf.set(p.chunk, p.offset); }
+    if (STX.crc32(buf) !== session.crc) { addLog(false, 'CRC 校验失败，数据不一致，请清空后重新截图'); return; }
+    session.done = true;
+    var z = session.flags & 1;
+    (z ? inflate(buf) : Promise.resolve(buf)).then(function (raw) {
+      var text = new TextDecoder('utf-8').decode(raw);
+      out.value = text;
+      $('rinfo').textContent = '还原成功：' + Array.from(text).length + ' 字，' + kb(raw.length) + (z ? '（传输 ' + kb(buf.length) + '）' : '') + '，CRC 校验通过';
+      $('copy').disabled = $('save').disabled = false;
+      updateProgress();
+    }).catch(function (e) { addLog(false, '解压失败：' + e.message); });
+  }
+
+  $('copy').addEventListener('click', function () {
+    var done = function () { $('copy').textContent = '已复制'; setTimeout(function () { $('copy').textContent = '复制全文'; }, 1500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(out.value).then(done, fallback);
+    else fallback();
+    function fallback() { out.select(); document.execCommand('copy'); done(); }
+  });
+  $('save').addEventListener('click', function () {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([out.value], { type: 'text/plain;charset=utf-8' }));
+    a.download = 'screentext-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '') + '.txt';
+    a.click();
+  });
+
+  document.addEventListener('paste', function (e) {
+    var items = (e.clipboardData && e.clipboardData.items) || [], n = 0;
+    for (var i = 0; i < items.length; i++) if (items[i].type.indexOf('image/') === 0) { handle(items[i].getAsFile(), '截图 ' + (++seq)); n++; }
+    if (!n) addLog(false, '剪贴板里没有图片');
+    e.preventDefault();
+  });
+  drop.addEventListener('click', function () { $('file').click(); });
+  $('file').addEventListener('change', function () {
+    Array.prototype.forEach.call(this.files, function (f) { handle(f, f.name); });
+    this.value = '';
+  });
+  drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
+  drop.addEventListener('drop', function (e) {
+    e.preventDefault(); drop.classList.remove('over');
+    Array.prototype.forEach.call(e.dataTransfer.files, function (f) { if (f.type.indexOf('image/') === 0) handle(f, f.name); });
+  });
+
+  window.STX_RX = { handle: handle, get output() { return out.value; } };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>屏幕传文 · 发送端</title>
+<style>
+  :root { --fg:#1d1f23; --muted:#6b7078; --line:#d9dce1; --bg:#f6f7f9; --card:#fff; --accent:#2457d6; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--fg); background: var(--bg); }
+  #edit { max-width: 980px; margin: 0 auto; padding: 20px 16px; display: flex; flex-direction: column; height: 100%; gap: 12px; }
+  h1 { font-size: 18px; margin: 0; }
+  .sub { color: var(--muted); margin: 2px 0 0; }
+  textarea { flex: 1; min-height: 200px; width: 100%; resize: none; padding: 12px; font: 14px/1.6 inherit; font-family: inherit;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+  .bar .stat { color: var(--muted); margin-right: auto; font-variant-numeric: tabular-nums; }
+  select, button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 7px 18px; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .tip { color: var(--muted); font-size: 13px; margin: 0; }
+  .err { color: #c0392b; }
+  #show { position: fixed; inset: 0; background: #fff; display: flex; flex-direction: column; }
+  #show[hidden] { display: none; }
+  #stage { flex: 1; position: relative; overflow: hidden; }
+  #cv { position: absolute; image-rendering: pixelated; image-rendering: crisp-edges; }
+  #ctl { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-top: 1px solid #e3e5e8;
+    background: #fafafa; color: #333; font-size: 13px; font-variant-numeric: tabular-nums; }
+  #ctl .info { margin-right: auto; }
+  #ctl button { padding: 4px 10px; background: #fff; color: #333; border-color: #ccc; }
+</style>
+</head>
+<body>
+<div id="edit">
+  <div>
+    <h1>屏幕传文 · 发送端</h1>
+    <p class="sub">把文本编码成黑白点阵图。在另一台电脑上对远程桌面截图，粘贴到接收端即可还原。</p>
+  </div>
+  <textarea id="txt" placeholder="在这里粘贴要传出的文本（建议 1 万字以内）" spellcheck="false"></textarea>
+  <div class="bar">
+    <span class="stat" id="stat">0 字</span>
+    <label>格子 <select id="cell">
+      <option value="auto" selected>自动（推荐）</option>
+      <option value="2">2 px（容量最大）</option>
+      <option value="3">3 px</option>
+      <option value="4">4 px</option>
+      <option value="5">5 px</option>
+      <option value="6">6 px（最稳）</option>
+    </select></label>
+    <label>纠错 <select id="ecc">
+      <option value="auto" selected>自动（推荐）</option>
+      <option value="16">低 6%</option>
+      <option value="32">中 12.5%</option>
+      <option value="48">高 19%</option>
+      <option value="64">很高 25%</option>
+    </select></label>
+    <button class="primary" id="go">生成点阵图</button>
+  </div>
+  <p class="tip" id="msg">建议先按 F11 全屏、浏览器缩放保持 100%，再点生成，窗口越大单张装得越多。截图时要把整个点阵（含四角回字方块）都截进去。</p>
+</div>
+
+<div id="show" hidden>
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="ctl">
+    <span class="info" id="finfo"></span>
+    <button id="prev">← 上一张</button>
+    <button id="next">下一张 →</button>
+    <button id="back">返回编辑 (Esc)</button>
+  </div>
+</div>
+
+<script>/*@@CORE@@*/</script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var txt = $('txt'), stat = $('stat'), msg = $('msg'), show = $('show'), stage = $('stage'), cv = $('cv'), finfo = $('finfo');
+  var enc = new TextEncoder();
+  var state = null; // { data, flags, rawLen, chars, frames: [...], cur }
+
+  ['cell', 'ecc'].forEach(function (id) {
+    try { var v = localStorage.getItem('stx-' + id); if (v && $(id).querySelector('option[value="' + v + '"]')) $(id).value = v; } catch (e) {}
+    $(id).addEventListener('change', function () { try { localStorage.setItem('stx-' + id, this.value); } catch (e) {} });
+  });
+
+  function kb(n) { return n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB'; }
+
+  txt.addEventListener('input', function () {
+    var s = txt.value, chars = Array.from(s).length;
+    stat.textContent = chars + ' 字 · UTF-8 ' + kb(enc.encode(s).length);
+  });
+
+  function compress(bytes) {
+    if (typeof CompressionStream === 'undefined') return Promise.resolve(null);
+    var stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    return new Response(stream).arrayBuffer().then(function (b) { return new Uint8Array(b); }, function () { return null; });
+  }
+
+  function odd(n) { n = Math.floor(n); return (n & 1) ? n : n - 1; }
+
+  // lay the data out into frames sized for the current stage (in device pixels)
+  function plan(data, cell, nsym) {
+    var dpr = window.devicePixelRatio || 1, Q = STX.QUIET;
+    var W = Math.floor(stage.clientWidth * dpr), H = Math.floor(stage.clientHeight * dpr);
+    var maxC = odd(W / cell - 2 * Q), maxR = odd(H / cell - 2 * Q);
+    if (maxC < STX.MIN_DIM || maxR < STX.MIN_DIM) throw new Error('窗口太小，放大窗口或减小格子');
+    var cap = STX.payloadCap(maxC, maxR, nsym);
+    if (cap <= 0) throw new Error('窗口太小，放大窗口或减小格子');
+    var count = Math.max(1, Math.ceil(data.length / cap));
+    if (count > 255) throw new Error('内容太多，需要超过 255 张');
+    var frames = [];
+    for (var i = 0; i < count; i++) {
+      var chunk = data.subarray(i * cap, Math.min(data.length, (i + 1) * cap)), cols = maxC, rows = maxR;
+      if (i === count - 1) { // shrink the last (or only) frame to fit its content
+        for (var s = 0.05; s <= 1.0001; s += 0.01) {
+          var c = Math.max(STX.MIN_DIM, odd(maxC * s)), r = Math.max(STX.MIN_DIM, odd(maxR * s));
+          if (STX.payloadCap(c, r, nsym) >= chunk.length) { cols = c; rows = r; break; }
+        }
+      }
+      frames.push({ chunk: chunk, offset: i * cap, cols: cols, rows: rows });
+    }
+    return { frames: frames, cap: cap, maxC: maxC, maxR: maxR };
+  }
+
+  function draw() {
+    var f = state.frames[state.cur], cell = state.cell, Q = STX.QUIET, dpr = window.devicePixelRatio || 1;
+    var grid = STX.encodeFrame({
+      flags: state.flags, idx: state.cur, count: state.frames.length, session: state.session,
+      total: state.data.length, crc: state.crc, offset: f.offset
+    }, f.chunk, f.cols, f.rows, state.nsym);
+    var w = (f.cols + 2 * Q) * cell, h = (f.rows + 2 * Q) * cell;
+    cv.width = w; cv.height = h;
+    cv.style.width = (w / dpr) + 'px'; cv.style.height = (h / dpr) + 'px';
+    // centre on whole device pixels so every cell lands exactly on the screen's pixel grid
+    var sw = Math.floor(stage.clientWidth * dpr), sh = Math.floor(stage.clientHeight * dpr);
+    cv.style.left = (Math.max(0, Math.floor((sw - w) / 2)) / dpr) + 'px';
+    cv.style.top = (Math.max(0, Math.floor((sh - h) / 2)) / dpr) + 'px';
+    var ctx = cv.getContext('2d'), im = ctx.createImageData(w, h), d = im.data;
+    for (var i = 0; i < d.length; i += 4) { d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = 255; }
+    for (var r = 0; r < f.rows; r++) for (var c = 0; c < f.cols; c++) {
+      if (!grid[r * f.cols + c]) continue;
+      var x0 = (c + Q) * cell, y0 = (r + Q) * cell;
+      for (var y = y0; y < y0 + cell; y++) for (var x = x0; x < x0 + cell; x++) { var p = (y * w + x) * 4; d[p] = d[p + 1] = d[p + 2] = 0; }
+    }
+    ctx.putImageData(im, 0, 0);
+    var n = state.frames.length;
+    finfo.textContent = '第 ' + (state.cur + 1) + ' / ' + n + ' 张 · ' + f.cols + '×' + f.rows + ' 格 · ' +
+      (state.cellSel === 'auto' || state.eccSel === 'auto' ? '自动 ' : '') + cell + 'px · 纠错 ' +
+      (state.nsym / 255 * 100).toFixed(1) + '% · 原文 ' + state.chars + ' 字 ' + kb(state.rawLen) +
+      (state.flags & 1 ? ' → 压缩 ' + kb(state.data.length) : '（未压缩）') + (n > 1 ? ' · 每张都要截图' : '');
+    $('prev').disabled = state.cur === 0;
+    $('next').disabled = state.cur === n - 1;
+    $('prev').style.display = $('next').style.display = n > 1 ? '' : 'none';
+  }
+
+  // Auto mode: the largest cell (then the strongest ECC) that still fits everything into one image.
+  // If nothing fits in one image, fall back to 3px / 12.5% and split into several images.
+  var AUTO_CELLS = [8, 7, 6, 5, 4, 3], AUTO_ECC = [64, 48, 32];
+  function choose() {
+    var cells = state.cellSel === 'auto' ? AUTO_CELLS : [+state.cellSel];
+    var eccs = state.eccSel === 'auto' ? AUTO_ECC : [+state.eccSel];
+    for (var i = 0; i < cells.length; i++) for (var j = 0; j < eccs.length; j++) {
+      try { var p = plan(state.data, cells[i], eccs[j]); } catch (e) { continue; }
+      if (p.frames.length === 1) return { cell: cells[i], nsym: eccs[j], p: p };
+    }
+    var cell = state.cellSel === 'auto' ? 3 : +state.cellSel, nsym = state.eccSel === 'auto' ? 32 : +state.eccSel;
+    return { cell: cell, nsym: nsym, p: plan(state.data, cell, nsym) };
+  }
+
+  function layout() {
+    var ch = choose(), p = ch.p;
+    if (state.frames && (ch.cell !== state.cell || ch.nsym !== state.nsym)) state.frames = null;
+    state.cell = ch.cell; state.nsym = ch.nsym;
+    // a new split changes chunk offsets, so give it a new session id; the receiver then drops stale frames
+    if (!state.frames || (p.frames.length !== state.frames.length || p.frames[0].chunk.length !== state.frames[0].chunk.length))
+      state.session = (state.session + 1) & 0xffff;
+    state.frames = p.frames;
+    state.cur = Math.min(state.cur, p.frames.length - 1);
+    draw();
+  }
+
+  $('go').addEventListener('click', function () {
+    var s = txt.value;
+    if (!s) { msg.innerHTML = '<span class="err">先粘贴一些文本。</span>'; return; }
+    var raw = enc.encode(s);
+    $('go').disabled = true;
+    compress(raw).then(function (z) {
+      var useZ = z && z.length < raw.length, data = useZ ? z : raw;
+      state = {
+        data: data, flags: useZ ? 1 : 0, rawLen: raw.length, chars: Array.from(s).length,
+        crc: STX.crc32(data), session: (Math.random() * 65536) | 0,
+        cellSel: $('cell').value, eccSel: $('ecc').value, cur: 0
+      };
+      show.hidden = false;
+      try { layout(); }
+      catch (e) { show.hidden = true; msg.innerHTML = '<span class="err">' + e.message + '</span>'; }
+    }).finally(function () { $('go').disabled = false; });
+  });
+
+  function back() { show.hidden = true; state = null; }
+  $('back').addEventListener('click', back);
+  $('prev').addEventListener('click', function () { if (state.cur > 0) { state.cur--; draw(); } });
+  $('next').addEventListener('click', function () { if (state.cur < state.frames.length - 1) { state.cur++; draw(); } });
+  document.addEventListener('keydown', function (e) {
+    if (show.hidden) return;
+    if (e.key === 'Escape') back();
+    else if (e.key === 'ArrowLeft') $('prev').click();
+    else if (e.key === 'ArrowRight') $('next').click();
+  });
+  var rt;
+  window.addEventListener('resize', function () {
+    if (show.hidden || !state) return;
+    clearTimeout(rt);
+    rt = setTimeout(function () { try { layout(); } catch (e) { finfo.textContent = e.message; } }, 250);
+  });
+
+  window.STX_TX = { get state() { return state; }, canvas: cv };
+})();
+</script>
+</body>
+</html>
