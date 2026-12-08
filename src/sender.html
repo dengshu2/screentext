@@ -5,70 +5,146 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>屏幕传文 · 发送端</title>
 <style>
-  :root { --fg:#1d1f23; --muted:#6b7078; --line:#d9dce1; --bg:#f6f7f9; --card:#fff; --accent:#2457d6; }
+  :root { --fg:#18191c; --muted:#686e78; --line:#dfe2e7; --bg:#f7f8fa; --card:#fff; --accent:#2457d6; --warn:#b45309; --warn-bg:#fef3c7; --ok:#15803d; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--fg); background: var(--bg); }
-  #edit { max-width: 980px; margin: 0 auto; padding: 20px 16px; display: flex; flex-direction: column; height: 100%; gap: 12px; }
-  h1 { font-size: 18px; margin: 0; }
-  .sub { color: var(--muted); margin: 2px 0 0; }
-  textarea { flex: 1; min-height: 200px; width: 100%; resize: none; padding: 12px; font: 14px/1.6 inherit; font-family: inherit;
+  #edit { max-width: 1020px; margin: 0 auto; padding: 20px 18px; display: flex; flex-direction: column; height: 100%; gap: 10px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 3px 0 0; font-size: 13px; }
+  textarea { flex: 1; min-height: 180px; width: 100%; resize: none; padding: 12px 14px; font: 13.5px/1.6 ui-monospace, SFMono-Regular, Consolas, "Microsoft YaHei", monospace;
     border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); }
   textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
-  .bar .stat { color: var(--muted); margin-right: auto; font-variant-numeric: tabular-nums; }
-  select, button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .bar .stat { color: var(--muted); margin-right: auto; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .bar .stat.warn { color: var(--warn); font-weight: 500; }
+  .bar .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-right: auto; }
+  label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); }
+  label.chk { color: var(--fg); cursor: pointer; user-select: none; padding: 4px 8px; border-radius: 6px; border: 1px solid transparent; }
+  label.chk:hover { background: #eef1f6; }
+  label.chk.on { color: var(--accent); background: #eff4ff; border-color: #d6e4ff; font-weight: 500; }
+  select, button, input[type="text"], input[type="number"] {
+    font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg);
+  }
   button { cursor: pointer; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 7px 18px; font-weight: 600; }
-  button:disabled { opacity: .5; cursor: default; }
-  .tip { color: var(--muted); font-size: 13px; margin: 0; }
+  button:hover:not(:disabled) { border-color: #bfc5ce; background: #fbfcfd; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 7px 20px; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #1d49b8; border-color: #1d49b8; }
+  button.active { border-color: var(--accent); color: var(--accent); background: #eff4ff; }
+  button.link { border: 0; background: transparent; color: var(--accent); padding: 2px 4px; font-size: 12.5px; }
+  button.link:hover:not(:disabled) { background: transparent; text-decoration: underline; }
+  button:disabled { opacity: .45; cursor: default; }
+  .clean-tag { font-size: 12.5px; color: var(--ok); font-variant-numeric: tabular-nums; }
+  .tip { color: var(--muted); font-size: 12.5px; margin: 0; }
   .err { color: #c0392b; }
+
+  /* Advanced log cleaner panel */
+  #cleaner { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 11px 14px; display: flex; flex-direction: column; gap: 9px; }
+  #cleaner[hidden] { display: none; }
+  .crow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .crow .clabel { font-size: 12.5px; color: var(--muted); min-width: 56px; }
+  .crow input[type="text"] { flex: 1; min-width: 180px; padding: 5px 9px; }
+  .crow input[type="number"] { width: 66px; padding: 5px 7px; }
+  .cbtn { padding: 5px 10px; }
+  .cmeta { font-size: 12.5px; color: var(--ok); margin-left: auto; font-variant-numeric: tabular-nums; }
+  .divider { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+
+  /* Display stage */
   #show { position: fixed; inset: 0; background: #fff; display: flex; flex-direction: column; }
   #show[hidden] { display: none; }
-  #stage { flex: 1; position: relative; overflow: hidden; }
+  #stage { flex: 1; position: relative; overflow: hidden; background: #fff; }
   #cv { position: absolute; image-rendering: pixelated; image-rendering: crisp-edges; }
-  #ctl { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-top: 1px solid #e3e5e8;
+  #ctl { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-top: 1px solid #e5e7eb;
     background: #fafafa; color: #333; font-size: 13px; font-variant-numeric: tabular-nums; }
-  #ctl .info { margin-right: auto; }
-  #ctl button { padding: 4px 10px; background: #fff; color: #333; border-color: #ccc; }
+  #ctl .info { margin-right: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-weight: 600; font-size: 12.5px; background: #e8eefc; color: var(--accent); }
+  .badge.multi { background: var(--warn-bg); color: var(--warn); }
+  #ctl button { padding: 5px 11px; background: #fff; color: #222; border-color: #d0d5dd; }
+  #ctl button.nav-hl { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 500; }
 </style>
 </head>
 <body>
 <div id="edit">
   <div>
     <h1>屏幕传文 · 发送端</h1>
-    <p class="sub">把文本编码成黑白点阵图。在另一台电脑上对远程桌面截图，粘贴到接收端即可还原。</p>
+    <p class="sub">把文本编码成点阵图，对远程桌面截图并粘贴到接收端即可还原。默认 8 色高密度，兼容黑白模式。</p>
   </div>
-  <textarea id="txt" placeholder="在这里粘贴要传出的文本（建议 1 万字以内）" spellcheck="false"></textarea>
+
+  <textarea id="txt" placeholder="在这里粘贴要传出的文本或日志…" spellcheck="false"></textarea>
+
   <div class="bar">
     <span class="stat" id="stat">0 字</span>
-    <label>格子 <select id="cell">
-      <option value="auto" selected>自动（推荐）</option>
-      <option value="2">2 px（容量最大）</option>
-      <option value="3">3 px</option>
-      <option value="4">4 px</option>
-      <option value="5">5 px</option>
-      <option value="6">6 px（最稳）</option>
-    </select></label>
-    <label>纠错 <select id="ecc">
-      <option value="auto" selected>自动（推荐）</option>
-      <option value="16">低 6%</option>
-      <option value="32">中 12.5%</option>
-      <option value="48">高 19%</option>
-      <option value="64">很高 25%</option>
-    </select></label>
+    <span class="clean-tag" id="clean-tag" hidden></span>
+    <button type="button" class="link" id="quick-undo" hidden>恢复原文</button>
+    <label class="chk" id="auto-clean-lbl" title="粘贴日志时自动剥离重复行首前缀、高频追踪标识与相似刷屏行（非日志自动跳过，可随时取消恢复原文）">
+      <input type="checkbox" id="auto-clean"> 自动精简日志
+    </label>
+    <button type="button" id="toggle-clean">更多精简</button>
+  </div>
+
+  <div id="cleaner" hidden>
+    <div class="crow">
+      <span class="clabel">快捷精简</span>
+      <button type="button" class="cbtn" id="c-smart" title="自动剥离重复时间戳/日志前缀、高频重复括号标识、简化内层包名并折叠连续相似刷屏行">一键智能精简</button>
+      <span class="divider"></span>
+      <button type="button" class="cbtn" id="c-err" title="仅保留 ERROR/WARN/Exception/Caused by 及其上下文">只留报错</button>
+      <label>上下文
+        <select id="c-ctx">
+          <option value="5">±5 行</option>
+          <option value="15" selected>±15 行</option>
+          <option value="30">±30 行</option>
+        </select>
+      </label>
+      <span class="cmeta" id="c-status"></span>
+      <button type="button" class="cbtn" id="c-undo" disabled>恢复原文</button>
+    </div>
+    <div class="crow">
+      <span class="clabel">关键词</span>
+      <input type="text" id="c-kw" placeholder="多个关键词用逗号分隔，如 INFO,DEBUG,Heartbeat">
+      <button type="button" class="cbtn" id="c-exclude">排除含词行</button>
+      <button type="button" class="cbtn" id="c-include">仅留含词行</button>
+      <span class="divider"></span>
+      <label>前 <input type="number" id="c-head" value="80" min="0" max="5000"></label>
+      <label>后 <input type="number" id="c-tail" value="200" min="0" max="5000"> 行</label>
+      <button type="button" class="cbtn" id="c-trim">保留头尾</button>
+    </div>
+  </div>
+
+  <div class="bar">
+    <div class="controls">
+      <label>色彩 <select id="mode">
+        <option value="color" selected>8 色（推荐）</option>
+        <option value="bw">黑白（兼容）</option>
+      </select></label>
+      <label>格子 <select id="cell">
+        <option value="auto" selected>自动</option>
+        <option value="2">2 px（黑白）</option>
+        <option value="3">3 px</option>
+        <option value="4">4 px</option>
+        <option value="5">5 px</option>
+        <option value="6">6 px</option>
+      </select></label>
+      <label>纠错 <select id="ecc">
+        <option value="auto" selected>自动</option>
+        <option value="16">低 6%</option>
+        <option value="32">中 12.5%</option>
+        <option value="48">高 19%</option>
+        <option value="64">很高 25%</option>
+      </select></label>
+    </div>
     <button class="primary" id="go">生成点阵图</button>
   </div>
-  <p class="tip" id="msg">建议先按 F11 全屏、浏览器缩放保持 100%，再点生成，窗口越大单张装得越多。截图时要把整个点阵（含四角回字方块）都截进去。</p>
+  <p class="tip" id="msg">建议先按 F11 全屏、浏览器缩放保持 100%，窗口越大单张装得越多。微信转发截图时请务必勾选「原图」。</p>
 </div>
 
 <div id="show" hidden>
   <div id="stage"><canvas id="cv"></canvas></div>
   <div id="ctl">
     <span class="info" id="finfo"></span>
-    <button id="prev">← 上一张</button>
-    <button id="next">下一张 →</button>
-    <button id="back">返回编辑 (Esc)</button>
+    <button type="button" id="fs">全屏</button>
+    <button type="button" id="prev">← 上一张</button>
+    <button type="button" id="next">下一张 →</button>
+    <button type="button" id="back">返回编辑 (Esc)</button>
   </div>
 </div>
 
@@ -78,20 +154,29 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var txt = $('txt'), stat = $('stat'), msg = $('msg'), show = $('show'), stage = $('stage'), cv = $('cv'), finfo = $('finfo');
+  var cleaner = $('cleaner'), toggleClean = $('toggle-clean'), cStatus = $('c-status'), cUndo = $('c-undo');
+  var autoClean = $('auto-clean'), autoCleanLbl = $('auto-clean-lbl'), cleanTag = $('clean-tag'), quickUndo = $('quick-undo');
   var enc = new TextEncoder();
-  var state = null; // { data, flags, rawLen, chars, frames: [...], cur }
+  var state = null;
+  var origText = null, origBytes = 0, estTimer = null, estSeq = 0;
 
-  ['cell', 'ecc'].forEach(function (id) {
+  ['mode', 'cell', 'ecc'].forEach(function (id) {
     try { var v = localStorage.getItem('stx-' + id); if (v && $(id).querySelector('option[value="' + v + '"]')) $(id).value = v; } catch (e) {}
-    $(id).addEventListener('change', function () { try { localStorage.setItem('stx-' + id, this.value); } catch (e) {} });
+    $(id).addEventListener('change', function () {
+      try { localStorage.setItem('stx-' + id, this.value); } catch (e) {}
+      scheduleEstimate();
+    });
   });
+
+  function syncAutoStyle() { autoCleanLbl.classList.toggle('on', autoClean.checked); }
+  try { autoClean.checked = localStorage.getItem('stx-autoclean') === '1'; } catch (e) {}
+  syncAutoStyle();
 
   function kb(n) { return n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB'; }
-
-  txt.addEventListener('input', function () {
-    var s = txt.value, chars = Array.from(s).length;
-    stat.textContent = chars + ' 字 · UTF-8 ' + kb(enc.encode(s).length);
-  });
+  function isNotFullscreen() {
+    try { return window.innerWidth < screen.availWidth * 0.88 || window.innerHeight < screen.availHeight * 0.85; }
+    catch (e) { return false; }
+  }
 
   function compress(bytes) {
     if (typeof CompressionStream === 'undefined') return Promise.resolve(null);
@@ -100,24 +185,32 @@
   }
 
   function odd(n) { n = Math.floor(n); return (n & 1) ? n : n - 1; }
+  function curBpp(modeVal) { return (modeVal || $('mode').value) === 'color' ? 3 : 1; }
+  function labelPx(dpr) { return Math.round(24 * dpr); }
 
-  // lay the data out into frames sized for the current stage (in device pixels)
-  function plan(data, cell, nsym) {
-    var dpr = window.devicePixelRatio || 1, Q = STX.QUIET;
-    var W = Math.floor(stage.clientWidth * dpr), H = Math.floor(stage.clientHeight * dpr);
-    var maxC = odd(W / cell - 2 * Q), maxR = odd(H / cell - 2 * Q);
-    if (maxC < STX.MIN_DIM || maxR < STX.MIN_DIM) throw new Error('窗口太小，放大窗口或减小格子');
-    var cap = STX.payloadCap(maxC, maxR, nsym);
-    if (cap <= 0) throw new Error('窗口太小，放大窗口或减小格子');
+  function stageDims() {
+    var dpr = window.devicePixelRatio || 1;
+    var sw = show.hidden ? window.innerWidth : stage.clientWidth;
+    var sh = show.hidden ? Math.max(200, window.innerHeight - 48) : stage.clientHeight;
+    return { W: Math.floor(sw * dpr), H: Math.floor(sh * dpr) - labelPx(dpr), dpr: dpr };
+  }
+
+  function plan(data, cell, nsym, bpp, dims) {
+    var d = dims || stageDims(), Q = STX.QUIET;
+    var minDim = bpp === 3 ? STX.MIN_DIM_COLOR : STX.MIN_DIM;
+    var maxC = odd(d.W / cell - 2 * Q), maxR = odd(d.H / cell - 2 * Q);
+    if (maxC < minDim || maxR < minDim) throw new Error('窗口太小，请放大窗口或减小格子');
+    var cap = STX.payloadCap(maxC, maxR, nsym, bpp);
+    if (cap <= 0) throw new Error('窗口太小，请放大窗口或减小格子');
     var count = Math.max(1, Math.ceil(data.length / cap));
     if (count > 255) throw new Error('内容太多，需要超过 255 张');
     var frames = [];
     for (var i = 0; i < count; i++) {
       var chunk = data.subarray(i * cap, Math.min(data.length, (i + 1) * cap)), cols = maxC, rows = maxR;
-      if (i === count - 1) { // shrink the last (or only) frame to fit its content
+      if (i === count - 1) {
         for (var s = 0.05; s <= 1.0001; s += 0.01) {
-          var c = Math.max(STX.MIN_DIM, odd(maxC * s)), r = Math.max(STX.MIN_DIM, odd(maxR * s));
-          if (STX.payloadCap(c, r, nsym) >= chunk.length) { cols = c; rows = r; break; }
+          var c = Math.max(minDim, odd(maxC * s)), r = Math.max(minDim, odd(maxR * s));
+          if (STX.payloadCap(c, r, nsym, bpp) >= chunk.length) { cols = c; rows = r; break; }
         }
       }
       frames.push({ chunk: chunk, offset: i * cap, cols: cols, rows: rows });
@@ -125,56 +218,360 @@
     return { frames: frames, cap: cap, maxC: maxC, maxR: maxR };
   }
 
+  var AUTO_CELLS_COLOR = [8, 7, 6, 5, 4];
+  var AUTO_CELLS_BW = [8, 7, 6, 5, 4, 3];
+  var AUTO_ECC = [64, 48, 32];
+
+  function chooseFor(data, bpp, cellSel, eccSel, dims) {
+    var autoCells = bpp === 3 ? AUTO_CELLS_COLOR : AUTO_CELLS_BW;
+    var manualCell = cellSel === 'auto' ? null : Math.max(bpp === 3 ? 3 : 2, +cellSel);
+    var cells = manualCell ? [manualCell] : autoCells;
+    var eccs = eccSel === 'auto' ? AUTO_ECC : [+eccSel];
+    for (var i = 0; i < cells.length; i++) for (var j = 0; j < eccs.length; j++) {
+      try { var p = plan(data, cells[i], eccs[j], bpp, dims); } catch (e) { continue; }
+      if (p.frames.length === 1) return { cell: cells[i], nsym: eccs[j], p: p };
+    }
+    var cell = manualCell || (bpp === 3 ? 4 : 3), nsym = eccSel === 'auto' ? 32 : +eccSel;
+    return { cell: cell, nsym: nsym, p: plan(data, cell, nsym, bpp, dims) };
+  }
+
+  // ---------- Generic statistical log detection & smart cleaner ----------
+  var RE_ANSI = /\x1b\[[0-9;]*[a-zA-Z]/g;
+  var RE_TS_START = /^\s*\d*\d{2,4}[-/]\d{2}[-/]\d{2}[ T]\d{2}:\d{2}:\d{2}/;
+  var RE_LVL_LINE = /\[(INFO|WARN|WARNING|ERROR|DEBUG|TRACE|FATAL)\]|\b(INFO|WARN|ERROR|FATAL)\s+[\w.$#()-]+:/i;
+
+  function looksLikeLog(text) {
+    var lines = text.split(/\r?\n/).filter(function (l) { return l.trim().length > 0; });
+    if (lines.length < 8) return false;
+    var sample = lines.slice(0, 200), ts = 0, lv = 0, brk = Object.create(null);
+    for (var i = 0; i < sample.length; i++) {
+      var l = sample[i];
+      if (RE_TS_START.test(l)) ts++;
+      if (RE_LVL_LINE.test(l)) lv++;
+      var m = l.match(/^\s*(\[[^\]]{6,140}\])/);
+      if (m) brk[m[1]] = (brk[m[1]] || 0) + 1;
+    }
+    if (ts / sample.length >= 0.25 || lv / sample.length >= 0.25) return true;
+    for (var k in brk) if (brk[k] / sample.length >= 0.4) return true;
+    return false;
+  }
+
+  function smartCleanLog(s) {
+    var ls = s.replace(RE_ANSI, '').split(/\r?\n/);
+    // 1. Strip outer log wrapper (optional line number + date/time + level + logger/class)
+    ls = ls.map(function (l) {
+      var r = l.replace(/^\s*\d*\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d{3})?\s*\[(INFO|WARN|WARNING|ERROR|DEBUG|TRACE|FATAL)\]\s*(?:class\s+)?[\w.$]+\s*(?:-\s*)?/i, '[$1] ');
+      if (r === l) r = l.replace(/^\s*\d{2,4}[-/]\d{2}[-/]\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d{3})?\s+(INFO|WARN|WARNING|ERROR|DEBUG|FATAL)\s+(?:\[[^\]]+\]\s*)?[\w.$#()-]+:\s*/i, '[$1] ');
+      if (r === l) r = l.replace(/^\s*\[\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d{3})?\]\s*\[(INFO|WARN|WARNING|ERROR|DEBUG|FATAL)\]\s*(?:\[[^\]]+\]\s*)?(?:[\w.$]+:\s*)?/i, '[$1] ');
+      return r.replace(/[ \t]+$/, '');
+    });
+
+    // 2. Statistically detect & strip dominant repeated leading [...] metadata tokens (e.g. [INFO], [traceId/spanId], [thread])
+    var nonEmpty = ls.filter(function (l) { return l.trim().length > 0; });
+    var omittedMeta = [];
+    if (nonEmpty.length >= 8) {
+      for (var pass = 0; pass < 4; pass++) {
+        var freq = Object.create(null);
+        for (var i = 0; i < ls.length; i++) {
+          var m = ls[i].match(/^\s*(\[[^\]]{2,140}\])\s*/);
+          if (m) freq[m[1]] = (freq[m[1]] || 0) + 1;
+        }
+        var bestTok = null, bestCnt = 0;
+        for (var tok in freq) if (freq[tok] > bestCnt) { bestCnt = freq[tok]; bestTok = tok; }
+        if (!bestTok) break;
+        var isLowLvl = /^\[(INFO|DEBUG|TRACE)\]$/i.test(bestTok);
+        var isHighLvl = /^\[(WARN|WARNING|ERROR|FATAL)\]$/i.test(bestTok);
+        var ratio = bestCnt / nonEmpty.length;
+        if (!isHighLvl && ((isLowLvl && ratio >= 0.6) || (!isLowLvl && bestTok.length >= 6 && ratio >= 0.3))) {
+          if (!isLowLvl) omittedMeta.push(bestTok);
+          var esc = bestTok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          var re = new RegExp('^\\s*' + esc + '\\s*');
+          ls = ls.map(function (l) { return l.replace(re, ''); });
+        } else break;
+      }
+
+      // 3. Simplify nested inner timestamps + long package prefixes (keep HH:mm:ss + short class name)
+      var innerRe = /^\s*\d{2,4}[-/]\d{2}[-/]\d{2}[ T](\d{2}:\d{2}:\d{2})(?:[.,]\d{3})?\s+(INFO|WARN|WARNING|ERROR|DEBUG|FATAL)\s+([\w.$]+):\s*/i;
+      var innerHits = 0;
+      for (var ii = 0; ii < ls.length; ii++) if (innerRe.test(ls[ii])) innerHits++;
+      if (innerHits / nonEmpty.length >= 0.1) {
+        ls = ls.map(function (l) {
+          return l.replace(innerRe, function (_, hms, lv, cls) {
+            var shortCls = cls.split('.').pop();
+            var tag = /^(INFO|DEBUG)$/i.test(lv) ? '' : '[' + lv.toUpperCase() + '] ';
+            return hms + ' ' + tag + shortCls + ': ';
+          });
+        });
+      }
+    }
+
+    // 4. Collapse consecutive identical or same-template lines + trim duplicate blank lines
+    function sig(line) {
+      return line.trim()
+        .replace(/\b[0-9a-f]{8,}\b/gi, '#')
+        .replace(/\d+(?:\.\d+)?/g, '#')
+        .replace(/\s+/g, ' ');
+    }
+    var out = [];
+    if (omittedMeta.length) out.push('# [已省略重复行首] ' + omittedMeta.join(' '));
+    for (var idx = 0; idx < ls.length; ) {
+      var cur = ls[idx];
+      if (!cur.trim()) {
+        if (out.length && out[out.length - 1] !== '') out.push('');
+        idx++; continue;
+      }
+      var k = sig(cur), j = idx + 1;
+      while (j < ls.length && ls[j].trim() && sig(ls[j]) === k) j++;
+      if (j - idx >= 3) {
+        out.push(ls[idx], '  ... [省略 ' + (j - idx - 2) + ' 行相似日志]', ls[j - 1]);
+      } else {
+        for (var t = idx; t < j; t++) out.push(ls[t]);
+      }
+      idx = j;
+    }
+    return out.join('\n').trim();
+  }
+
+  function clearSnapshot() {
+    origText = null; origBytes = 0;
+    cUndo.disabled = true; cStatus.textContent = '';
+    cleanTag.hidden = true; quickUndo.hidden = true;
+  }
+
+  function setCleanSummary(label, afterB) {
+    var pct = origBytes ? ((1 - afterB / origBytes) * 100).toFixed(0) : '0';
+    var summary = label + ' ' + kb(origBytes) + ' → ' + kb(afterB) + ' (-' + pct + '%)';
+    cStatus.textContent = summary;
+    cleanTag.textContent = summary;
+    cleanTag.hidden = false;
+    quickUndo.hidden = false;
+    cUndo.disabled = false;
+  }
+
+  function restoreOriginal() {
+    if (origText === null) return;
+    txt.value = origText;
+    clearSnapshot();
+    scheduleEstimate();
+  }
+
+  function applyClean(fn, emptyHint, tagLabel) {
+    if (!txt.value) { cStatus.textContent = '请先粘贴文本'; return false; }
+    var before = txt.value;
+    var after = fn(before);
+    if (after === null) { if (emptyHint) cStatus.textContent = emptyHint; return false; }
+    if (after === before) { if (emptyHint) cStatus.textContent = '内容无变化'; return false; }
+    if (origText === null) { origText = before; origBytes = enc.encode(before).length; }
+    txt.value = after;
+    setCleanSummary(tagLabel || '已精简', enc.encode(after).length);
+    scheduleEstimate();
+    return true;
+  }
+
+  function tryAutoClean() {
+    if (!autoClean.checked || !txt.value) return;
+    if (!looksLikeLog(txt.value)) return;
+    applyClean(smartCleanLog, null, '已自动精简');
+  }
+
+  // ---------- Live estimate ----------
+  function scheduleEstimate() {
+    clearTimeout(estTimer);
+    var s = txt.value;
+    if (!s) {
+      stat.textContent = '0 字';
+      stat.className = 'stat';
+      return;
+    }
+    var lines = s.split(/\r?\n/).length;
+    var raw = enc.encode(s);
+    stat.textContent = lines + ' 行 · ' + kb(raw.length) + ' · 计算预估…';
+    stat.className = 'stat';
+    var mySeq = ++estSeq;
+    estTimer = setTimeout(function () {
+      compress(raw).then(function (z) {
+        if (mySeq !== estSeq) return;
+        var useZ = z && z.length < raw.length, data = useZ ? z : raw;
+        var bpp = curBpp(), modeText = bpp === 3 ? '8色' : '黑白';
+        var info = lines + ' 行 · ' + kb(raw.length) + (useZ ? ' → 压缩 ' + kb(data.length) : '');
+        try {
+          var ch = chooseFor(data, bpp, $('cell').value, $('ecc').value);
+          var n = ch.p.frames.length;
+          info += ' · 预计 ' + n + ' 张（' + modeText + ' ' + ch.cell + 'px）';
+          if (n > 1 && isNotFullscreen()) info += ' · 按 F11 全屏可更省';
+          stat.className = n > 1 ? 'stat warn' : 'stat';
+        } catch (e) {
+          info += ' · ' + e.message;
+          stat.className = 'stat warn';
+        }
+        stat.textContent = info;
+      });
+    }, 180);
+  }
+
+  txt.addEventListener('paste', function () {
+    var replacingAll = !txt.value || (txt.selectionStart === 0 && txt.selectionEnd === txt.value.length);
+    if (replacingAll) clearSnapshot();
+    if (autoClean.checked) {
+      setTimeout(function () { tryAutoClean(); }, 0);
+    }
+  });
+
+  txt.addEventListener('input', function () {
+    if (!txt.value) clearSnapshot();
+    scheduleEstimate();
+  });
+
+  autoClean.addEventListener('change', function () {
+    syncAutoStyle();
+    try { localStorage.setItem('stx-autoclean', this.checked ? '1' : '0'); } catch (e) {}
+    if (this.checked) {
+      if (txt.value && looksLikeLog(txt.value)) applyClean(smartCleanLog, null, '已自动精简');
+    } else if (origText !== null) {
+      restoreOriginal();
+    }
+  });
+
+  toggleClean.addEventListener('click', function () {
+    var open = cleaner.hidden;
+    cleaner.hidden = !open;
+    toggleClean.classList.toggle('active', open);
+  });
+
+  cUndo.addEventListener('click', restoreOriginal);
+  quickUndo.addEventListener('click', restoreOriginal);
+  $('c-smart').addEventListener('click', function () {
+    applyClean(smartCleanLog, '未检测到可精简的重复前缀或刷屏行', '已精简');
+  });
+
+  $('c-err').addEventListener('click', function () {
+    var ctx = +$('c-ctx').value || 15;
+    applyClean(function (s) {
+      var lines = s.split(/\r?\n/);
+      var re = /\b(ERROR|FATAL|WARN|WARNING|Exception|Error|FAILED|OutOfMemory|StackOverflow|Traceback)\b|Caused by:|^\s+at\s+[\w.$]+\(/;
+      var keep = new Uint8Array(lines.length), hits = 0;
+      for (var i = 0; i < lines.length; i++) {
+        if (re.test(lines[i])) {
+          hits++;
+          var a = Math.max(0, i - ctx), b = Math.min(lines.length - 1, i + ctx);
+          for (var k = a; k <= b; k++) keep[k] = 1;
+        }
+      }
+      if (!hits) return null;
+      var out = [], skipping = false;
+      for (var j = 0; j < lines.length; j++) {
+        if (keep[j]) {
+          if (skipping && out.length) out.push('--- [省略非报错片段] ---');
+          skipping = false;
+          out.push(lines[j]);
+        } else { skipping = true; }
+      }
+      return out.join('\n');
+    }, '未检测到 ERROR / WARN / Exception 相关行', '已提取报错');
+  });
+
+  function kwFilter(exclude) {
+    var raw = $('c-kw').value.trim();
+    if (!raw) { cStatus.textContent = '请先输入关键词'; return; }
+    var kws = raw.split(/[,，|]/).map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean);
+    if (!kws.length) return;
+    applyClean(function (s) {
+      var lines = s.split(/\r?\n/);
+      var out = lines.filter(function (l) {
+        var lo = l.toLowerCase();
+        var hit = kws.some(function (k) { return lo.indexOf(k) >= 0; });
+        return exclude ? !hit : hit;
+      });
+      if (!out.length) return null;
+      return out.join('\n');
+    }, exclude ? '全部行均被排除，未改动' : '没有匹配该关键词的行', '已过滤');
+  }
+  $('c-exclude').addEventListener('click', function () { kwFilter(true); });
+  $('c-include').addEventListener('click', function () { kwFilter(false); });
+
+  $('c-trim').addEventListener('click', function () {
+    var hd = Math.max(0, parseInt($('c-head').value, 10) || 0);
+    var tl = Math.max(0, parseInt($('c-tail').value, 10) || 0);
+    applyClean(function (s) {
+      var lines = s.split(/\r?\n/);
+      if (lines.length <= hd + tl) return null;
+      var mid = lines.length - hd - tl;
+      var parts = [];
+      if (hd > 0) parts.push.apply(parts, lines.slice(0, hd));
+      parts.push('--- [已省略中间 ' + mid + ' 行] ---');
+      if (tl > 0) parts.push.apply(parts, lines.slice(lines.length - tl));
+      return parts.join('\n');
+    }, '总行数未超过设定值，无需截取', '已截取头尾');
+  });
+
+  // ---------- Render & layout ----------
   function draw() {
-    var f = state.frames[state.cur], cell = state.cell, Q = STX.QUIET, dpr = window.devicePixelRatio || 1;
+    var f = state.frames[state.cur], cell = state.cell, bpp = state.bpp, Q = STX.QUIET, dpr = window.devicePixelRatio || 1;
     var grid = STX.encodeFrame({
       flags: state.flags, idx: state.cur, count: state.frames.length, session: state.session,
       total: state.data.length, crc: state.crc, offset: f.offset
-    }, f.chunk, f.cols, f.rows, state.nsym);
-    var w = (f.cols + 2 * Q) * cell, h = (f.rows + 2 * Q) * cell;
+    }, f.chunk, f.cols, f.rows, state.nsym, bpp);
+    var lblH = labelPx(dpr);
+    var w = (f.cols + 2 * Q) * cell, h = (f.rows + 2 * Q) * cell + lblH;
     cv.width = w; cv.height = h;
     cv.style.width = (w / dpr) + 'px'; cv.style.height = (h / dpr) + 'px';
-    // centre on whole device pixels so every cell lands exactly on the screen's pixel grid
     var sw = Math.floor(stage.clientWidth * dpr), sh = Math.floor(stage.clientHeight * dpr);
     cv.style.left = (Math.max(0, Math.floor((sw - w) / 2)) / dpr) + 'px';
     cv.style.top = (Math.max(0, Math.floor((sh - h) / 2)) / dpr) + 'px';
+
     var ctx = cv.getContext('2d'), im = ctx.createImageData(w, h), d = im.data;
     for (var i = 0; i < d.length; i += 4) { d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = 255; }
-    for (var r = 0; r < f.rows; r++) for (var c = 0; c < f.cols; c++) {
-      if (!grid[r * f.cols + c]) continue;
-      var x0 = (c + Q) * cell, y0 = (r + Q) * cell;
-      for (var y = y0; y < y0 + cell; y++) for (var x = x0; x < x0 + cell; x++) { var p = (y * w + x) * 4; d[p] = d[p + 1] = d[p + 2] = 0; }
+    if (bpp === 1) {
+      for (var r = 0; r < f.rows; r++) for (var c = 0; c < f.cols; c++) {
+        if (!grid[r * f.cols + c]) continue;
+        var x0 = (c + Q) * cell, y0 = (r + Q) * cell;
+        for (var y = y0; y < y0 + cell; y++) for (var x = x0; x < x0 + cell; x++) {
+          var p = (y * w + x) * 4; d[p] = d[p + 1] = d[p + 2] = 0;
+        }
+      }
+    } else {
+      var PAL = STX.PALETTE;
+      for (var r2 = 0; r2 < f.rows; r2++) for (var c2 = 0; c2 < f.cols; c2++) {
+        var v = grid[r2 * f.cols + c2];
+        if (v === 7) continue;
+        var rgb = PAL[v], x02 = (c2 + Q) * cell, y02 = (r2 + Q) * cell;
+        for (var y2 = y02; y2 < y02 + cell; y2++) for (var x2 = x02; x2 < x02 + cell; x2++) {
+          var p2 = (y2 * w + x2) * 4; d[p2] = rgb[0]; d[p2 + 1] = rgb[1]; d[p2 + 2] = rgb[2];
+        }
+      }
     }
     ctx.putImageData(im, 0, 0);
-    var n = state.frames.length;
-    finfo.textContent = '第 ' + (state.cur + 1) + ' / ' + n + ' 张 · ' + f.cols + '×' + f.rows + ' 格 · ' +
-      (state.cellSel === 'auto' || state.eccSel === 'auto' ? '自动 ' : '') + cell + 'px · 纠错 ' +
-      (state.nsym / 255 * 100).toFixed(1) + '% · 原文 ' + state.chars + ' 字 ' + kb(state.rawLen) +
-      (state.flags & 1 ? ' → 压缩 ' + kb(state.data.length) : '（未压缩）') + (n > 1 ? ' · 每张都要截图' : '');
+
+    var n = state.frames.length, modeName = bpp === 3 ? '8色' : '黑白';
+    var fontPx = Math.max(11, Math.round(12 * dpr));
+    ctx.fillStyle = '#5f6672';
+    ctx.font = '600 ' + fontPx + 'px system-ui, -apple-system, "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var labelText = 'ScreenText · ' + (n > 1 ? ('第 ' + (state.cur + 1) + ' / ' + n + ' 张（每张都要截）') : '共 1 张') +
+      ' · ' + modeName + ' ' + cell + 'px · 转发请勾选原图';
+    ctx.fillText(labelText, w / 2, h - lblH / 2);
+
+    var badgeCls = n > 1 ? 'badge multi' : 'badge';
+    var badgeTxt = n > 1 ? ('第 ' + (state.cur + 1) + ' / ' + n + ' 张' + (state.cur < n - 1 ? ' · 还有 ' + (n - 1 - state.cur) + ' 张未截' : ' · 最后一张')) : '共 1 张';
+    var detail = modeName + ' ' + cell + 'px · ' + f.cols + '×' + f.rows + ' 格 · 纠错 ' +
+      (state.nsym / 255 * 100).toFixed(1) + '% · 原文 ' + kb(state.rawLen) +
+      (state.flags & 1 ? ' → 压缩 ' + kb(state.data.length) : '（未压缩）');
+    if (n > 1 && isNotFullscreen()) detail += ' · 按 F11 全屏可减少张数';
+    finfo.innerHTML = '<span class="' + badgeCls + '">' + badgeTxt + '</span><span>' + detail + '</span>';
+
     $('prev').disabled = state.cur === 0;
     $('next').disabled = state.cur === n - 1;
+    $('next').className = (n > 1 && state.cur < n - 1) ? 'nav-hl' : '';
     $('prev').style.display = $('next').style.display = n > 1 ? '' : 'none';
-  }
-
-  // Auto mode: the largest cell (then the strongest ECC) that still fits everything into one image.
-  // If nothing fits in one image, fall back to 3px / 12.5% and split into several images.
-  var AUTO_CELLS = [8, 7, 6, 5, 4, 3], AUTO_ECC = [64, 48, 32];
-  function choose() {
-    var cells = state.cellSel === 'auto' ? AUTO_CELLS : [+state.cellSel];
-    var eccs = state.eccSel === 'auto' ? AUTO_ECC : [+state.eccSel];
-    for (var i = 0; i < cells.length; i++) for (var j = 0; j < eccs.length; j++) {
-      try { var p = plan(state.data, cells[i], eccs[j]); } catch (e) { continue; }
-      if (p.frames.length === 1) return { cell: cells[i], nsym: eccs[j], p: p };
-    }
-    var cell = state.cellSel === 'auto' ? 3 : +state.cellSel, nsym = state.eccSel === 'auto' ? 32 : +state.eccSel;
-    return { cell: cell, nsym: nsym, p: plan(state.data, cell, nsym) };
+    $('fs').textContent = document.fullscreenElement ? '退出全屏' : '全屏';
   }
 
   function layout() {
-    var ch = choose(), p = ch.p;
+    var ch = chooseFor(state.data, state.bpp, state.cellSel, state.eccSel);
+    var p = ch.p;
     if (state.frames && (ch.cell !== state.cell || ch.nsym !== state.nsym)) state.frames = null;
     state.cell = ch.cell; state.nsym = ch.nsym;
-    // a new split changes chunk offsets, so give it a new session id; the receiver then drops stale frames
     if (!state.frames || (p.frames.length !== state.frames.length || p.frames[0].chunk.length !== state.frames[0].chunk.length))
       state.session = (state.session + 1) & 0xffff;
     state.frames = p.frames;
@@ -185,13 +582,13 @@
   $('go').addEventListener('click', function () {
     var s = txt.value;
     if (!s) { msg.innerHTML = '<span class="err">先粘贴一些文本。</span>'; return; }
-    var raw = enc.encode(s);
+    var raw = enc.encode(s), bpp = curBpp();
     $('go').disabled = true;
     compress(raw).then(function (z) {
       var useZ = z && z.length < raw.length, data = useZ ? z : raw;
       state = {
-        data: data, flags: useZ ? 1 : 0, rawLen: raw.length, chars: Array.from(s).length,
-        crc: STX.crc32(data), session: (Math.random() * 65536) | 0,
+        data: data, flags: (useZ ? 1 : 0) | (bpp === 3 ? 2 : 0), bpp: bpp, rawLen: raw.length,
+        chars: Array.from(s).length, crc: STX.crc32(data), session: (Math.random() * 65536) | 0,
         cellSel: $('cell').value, eccSel: $('ecc').value, cur: 0
       };
       show.hidden = false;
@@ -200,24 +597,33 @@
     }).finally(function () { $('go').disabled = false; });
   });
 
-  function back() { show.hidden = true; state = null; }
+  function back() { show.hidden = true; state = null; scheduleEstimate(); }
   $('back').addEventListener('click', back);
-  $('prev').addEventListener('click', function () { if (state.cur > 0) { state.cur--; draw(); } });
-  $('next').addEventListener('click', function () { if (state.cur < state.frames.length - 1) { state.cur++; draw(); } });
+  $('prev').addEventListener('click', function () { if (state && state.cur > 0) { state.cur--; draw(); } });
+  $('next').addEventListener('click', function () { if (state && state.cur < state.frames.length - 1) { state.cur++; draw(); } });
+  $('fs').addEventListener('click', function () {
+    if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {});
+  });
+  document.addEventListener('fullscreenchange', function () {
+    if (!show.hidden && state) setTimeout(function () { try { layout(); } catch (e) {} }, 100);
+  });
   document.addEventListener('keydown', function (e) {
     if (show.hidden) return;
-    if (e.key === 'Escape') back();
+    if (e.key === 'Escape' && !document.fullscreenElement) back();
     else if (e.key === 'ArrowLeft') $('prev').click();
     else if (e.key === 'ArrowRight') $('next').click();
   });
   var rt;
   window.addEventListener('resize', function () {
-    if (show.hidden || !state) return;
     clearTimeout(rt);
-    rt = setTimeout(function () { try { layout(); } catch (e) { finfo.textContent = e.message; } }, 250);
+    rt = setTimeout(function () {
+      if (!show.hidden && state) { try { layout(); } catch (e) { finfo.textContent = e.message; } }
+      else if (txt.value) scheduleEstimate();
+    }, 220);
   });
 
-  window.STX_TX = { get state() { return state; }, canvas: cv };
+  window.STX_TX = { get state() { return state; }, canvas: cv, looksLikeLog: looksLikeLog, smartCleanLog: smartCleanLog };
 })();
 </script>
 </body>

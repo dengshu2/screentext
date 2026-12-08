@@ -5,33 +5,60 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>屏幕传文 · 接收端</title>
 <style>
-  :root { --fg:#1d1f23; --muted:#6b7078; --line:#d9dce1; --bg:#f6f7f9; --card:#fff; --accent:#2457d6; --ok:#1e8e3e; --bad:#c0392b; }
+  :root { --fg:#18191c; --muted:#686e78; --line:#dfe2e7; --bg:#f7f8fa; --card:#fff; --accent:#2457d6; --ok:#15803d; --bad:#c0392b; --warn:#b45309; }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
   body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--fg); background: var(--bg); }
-  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
-  h1 { font-size: 18px; margin: 0; }
-  .sub { color: var(--muted); margin: 2px 0 0; }
-  #drop { border: 2px dashed var(--line); border-radius: 10px; background: var(--card); padding: 28px 16px; text-align: center; cursor: pointer; }
-  #drop.over { border-color: var(--accent); background: #eef3ff; }
-  #drop b { font-size: 16px; }
-  #drop p { margin: 6px 0 0; color: var(--muted); }
-  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  main { max-width: 1020px; margin: 0 auto; padding: 20px 18px 44px; display: flex; flex-direction: column; gap: 14px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 3px 0 0; font-size: 13px; }
+  #drop { border: 1.5px dashed #cfd5de; border-radius: 10px; background: var(--card); padding: 24px 16px; text-align: center; cursor: pointer; }
+  #drop:hover { border-color: #aeb7c4; }
+  #drop.over { border-color: var(--accent); background: #eff4ff; }
+  #drop b { font-size: 15.5px; }
+  #drop p { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
   .grow { margin-right: auto; }
-  button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+  button, input[type="text"] { font: inherit; font-size: 13px; padding: 6px 11px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #bfc5ce; background: #fbfcfd; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  button:disabled { opacity: .5; cursor: default; }
-  #progress { font-variant-numeric: tabular-nums; }
-  #slots { display: flex; flex-wrap: wrap; gap: 4px; }
-  #slots span { width: 22px; height: 22px; border-radius: 4px; background: #e6e8eb; font-size: 11px; display: grid; place-items: center; color: var(--muted); }
-  #slots span.got { background: var(--ok); color: #fff; }
-  #log { list-style: none; margin: 0; padding: 0; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+  button.primary:hover:not(:disabled) { background: #1d49b8; border-color: #1d49b8; }
+  button:disabled { opacity: .45; cursor: default; }
+  label.chk { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); cursor: pointer; user-select: none; }
+  #fname { width: 230px; max-width: 100%; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; }
+  #fname:disabled { opacity: .5; background: #f2f4f7; }
+  #progress { font-variant-numeric: tabular-nums; font-size: 13.5px; }
+  #progress.warn { color: var(--warn); font-weight: 500; }
+  #progress.ok { color: var(--ok); font-weight: 500; }
+  #slots { display: flex; flex-wrap: wrap; gap: 5px; }
+  #slots span { min-width: 24px; height: 24px; padding: 0 5px; border-radius: 5px; background: #e8eaee; font-size: 12px; display: grid; place-items: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #slots span.got { background: var(--ok); color: #fff; font-weight: 600; }
+  #log { list-style: none; margin: 0; padding: 0; font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; }
   #log li { padding: 6px 10px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); }
-  #log li.ok { border-left: 4px solid var(--ok); }
-  #log li.bad { border-left: 4px solid var(--bad); }
-  textarea { width: 100%; min-height: 280px; padding: 12px; font: 14px/1.6 inherit; font-family: inherit; border: 1px solid var(--line);
-    border-radius: 8px; background: var(--card); color: var(--fg); resize: vertical; }
-  details summary { cursor: pointer; color: var(--muted); }
+  #log li.ok { border-left: 3px solid var(--ok); }
+  #log li.bad { border-left: 3px solid var(--bad); }
+  textarea { width: 100%; min-height: 280px; padding: 12px 14px; font: 13.5px/1.6 ui-monospace, SFMono-Regular, Consolas, "Microsoft YaHei", monospace;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); resize: vertical; }
+  #rinfo { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* History list */
+  #hist-box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  #hist-box[hidden] { display: none; }
+  .hist-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--muted); }
+  .hist-head b { color: var(--fg); font-weight: 600; }
+  #hist-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  #hist-list li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid #eef0f3; border-radius: 6px; background: #fafbfc; font-size: 12.5px; }
+  #hist-list li.cur { border-color: #c7d7fb; background: #f4f7ff; }
+  .h-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .h-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+  .h-name { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 600; color: var(--fg); }
+  .h-stat { color: var(--muted); }
+  .h-prev { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h-acts { display: flex; gap: 5px; flex: none; }
+  .h-acts button { padding: 3px 8px; font-size: 12px; }
+
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
   #dbg { max-width: 100%; border: 1px solid var(--line); margin-top: 8px; background: #fff; }
   .muted { color: var(--muted); }
 </style>
@@ -40,28 +67,38 @@
 <main>
   <div>
     <h1>屏幕传文 · 接收端</h1>
-    <p class="sub">对远程桌面里发送端显示的点阵截图，然后在本页按 Ctrl+V 粘贴。多张时按任意顺序粘贴，收齐后自动还原。</p>
+    <p class="sub">自动识别 8 色彩色与黑白点阵图。截图后按 Ctrl+V 粘贴即可还原；多张可按任意顺序粘贴。</p>
   </div>
 
   <div id="drop" tabindex="0">
     <b>Ctrl+V 粘贴截图</b>
-    <p>也可以把图片拖到这里，或点击选择图片文件（可多选）。截图建议用 Win+Shift+S，保存 PNG 格式最好。</p>
+    <p>也可以把图片拖到这里，或点击选择图片文件（可多选）。截图建议用 Win+Shift+S 或微信原图。</p>
     <input type="file" id="file" accept="image/*" multiple hidden>
   </div>
 
   <div class="row">
     <span id="progress" class="grow muted">等待截图…</span>
-    <button id="reset">清空重来</button>
+    <label class="chk"><input type="checkbox" id="autocopy"> 还原后自动复制</label>
+    <button type="button" id="reset">清空当前</button>
   </div>
   <div id="slots"></div>
   <ul id="log"></ul>
 
   <div class="row">
     <span class="grow" id="rinfo"></span>
-    <button id="copy" class="primary" disabled>复制全文</button>
-    <button id="save" disabled>另存为 .txt</button>
+    <button type="button" id="copy" class="primary" disabled>复制全文</button>
+    <input type="text" id="fname" placeholder="文件名" disabled>
+    <button type="button" id="save" disabled>另存为</button>
   </div>
   <textarea id="out" readonly placeholder="还原出的文本会显示在这里"></textarea>
+
+  <section id="hist-box" hidden>
+    <div class="hist-head">
+      <span><b>接收历史</b>（本地保存，方便随时切换与复制）</span>
+      <button type="button" id="hist-clear" style="padding:3px 9px;font-size:12px;">清空历史</button>
+    </div>
+    <ul id="hist-list"></ul>
+  </section>
 
   <details>
     <summary>调试：最近一张截图的识别结果</summary>
@@ -204,11 +241,24 @@ var STX = (function () {
   // ---------- layout ----------
   // Grid of cols x rows cells (both odd, >= MIN_DIM). Four 7x7 finders in the corners with a
   // 1-cell white separator. Timing lines (alternating, black first) run along the finder centre
-  // rows/cols (row 3, row rows-4, col 3, col cols-4) between the finders. Everything else is data.
-  var QUIET = 4, MIN_DIM = 25, BLOCK = 255, HDR = 23;
+  // rows/cols (row 3, row rows-4, col 3, col cols-4) between the finders.
+  // In 8-color mode (bpp=3), two 16x2 calibration strips (8 colors x 2x2 cells each) sit inside
+  // the top/bottom timing lines so the decoder can dynamically calibrate RGB channels.
+  var QUIET = 4, MIN_DIM = 25, MIN_DIM_COLOR = 33, BLOCK = 255, HDR = 23;
   var ECC_LEVELS = [64, 48, 32, 16]; // try strongest first: a high-ECC codeword is also a valid low-ECC one
+  var PALETTE = [
+    [0, 0, 0], [0, 0, 255], [0, 255, 0], [0, 255, 255],
+    [255, 0, 0], [255, 0, 255], [255, 255, 0], [255, 255, 255]
+  ];
 
-  function cellKind(c, r, cols, rows) { // 0 data, 1 black, 2 white
+  function calColorAt(c, r, cols, rows) { // returns 0..7 if (c,r) is in a color calibration strip, else -1
+    if (cols < MIN_DIM_COLOR || rows < MIN_DIM_COLOR) return -1;
+    if ((r === 4 || r === 5) && c >= 8 && c < 24) return (c - 8) >> 1;
+    if ((r === rows - 6 || r === rows - 5) && c >= cols - 24 && c < cols - 8) return (c - (cols - 24)) >> 1;
+    return -1;
+  }
+
+  function cellKind(c, r, cols, rows, bpp) { // 0 data, 1 black, 2 white, 3 calibration (color mode only)
     var fc = c < 8 ? c : (c >= cols - 8 ? c - (cols - 7) : -9);
     var fr = r < 8 ? r : (r >= rows - 8 ? r - (rows - 7) : -9);
     if (fc !== -9 && fr !== -9) { // corner region (8x8 incl. separator)
@@ -218,31 +268,48 @@ var STX = (function () {
     }
     if (r === 3 || r === rows - 4) return ((c - 8) % 2 === 0) ? 1 : 2;
     if (c === 3 || c === cols - 4) return ((r - 8) % 2 === 0) ? 1 : 2;
+    if (bpp === 3 && calColorAt(c, r, cols, rows) >= 0) return 3;
     return 0;
   }
 
+  function colorMask(idx, cols) {
+    var r = (idx / cols) | 0, c = idx - r * cols;
+    return ((r * 3 + c * 5) ^ (r >> 1)) & 7;
+  }
+
   var layoutCache = {};
-  function dataCells(cols, rows) { // indices (r*cols+c) of data cells in reading order
-    var key = cols + 'x' + rows;
+  function dataCells(cols, rows, bpp) { // indices (r*cols+c) of data cells in reading order
+    bpp = bpp === 3 ? 3 : 1;
+    var key = cols + 'x' + rows + 'x' + bpp;
     if (layoutCache[key]) return layoutCache[key];
     var out = [];
-    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) if (cellKind(c, r, cols, rows) === 0) out.push(r * cols + c);
+    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) if (cellKind(c, r, cols, rows, bpp) === 0) out.push(r * cols + c);
     return (layoutCache[key] = new Uint32Array(out));
   }
-  function blocksFor(cols, rows) { return Math.floor(dataCells(cols, rows).length / (BLOCK * 8)); }
-  function payloadCap(cols, rows, nsym) { return blocksFor(cols, rows) * (BLOCK - nsym) - HDR; }
+  function blocksFor(cols, rows, bpp) {
+    bpp = bpp === 3 ? 3 : 1;
+    return Math.floor((dataCells(cols, rows, bpp).length * bpp) / (BLOCK * 8));
+  }
+  function payloadCap(cols, rows, nsym, bpp) {
+    return blocksFor(cols, rows, bpp) * (BLOCK - nsym) - HDR;
+  }
 
   // ---------- frame encode ----------
   function u32(b, o, v) { b[o] = v >>> 24; b[o + 1] = (v >>> 16) & 255; b[o + 2] = (v >>> 8) & 255; b[o + 3] = v & 255; }
   function r32(b, o) { return ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0; }
 
-  // returns Uint8Array(cols*rows) of 0/1 (1 = black)
-  function encodeFrame(meta, chunk, cols, rows, nsym) {
-    var nb = blocksFor(cols, rows), k = BLOCK - nsym;
+  // returns Uint8Array(cols*rows):
+  //   bpp=1 (BW): 0=white, 1=black
+  //   bpp=3 (8-color): 0..7 index into PALETTE (0=black, 7=white)
+  function encodeFrame(meta, chunk, cols, rows, nsym, bpp) {
+    bpp = bpp === 3 ? 3 : 1;
+    var nb = blocksFor(cols, rows, bpp), k = BLOCK - nsym;
     var payload = new Uint8Array(nb * k);
     if (HDR + chunk.length > payload.length) throw new Error('chunk too big for grid');
+    var flags = (meta.flags & 15);
+    if (bpp === 3) flags |= 2; else flags &= ~2;
     payload[0] = 0x53; payload[1] = 0x54; payload[3] = meta.idx; payload[4] = meta.count;
-    payload[2] = (meta.flags & 15) | ((nsym / 16) << 4); // low nibble: flags, high nibble: ECC level
+    payload[2] = flags | ((nsym / 16) << 4); // low nibble: flags, high nibble: ECC level
     payload[5] = meta.session >>> 8; payload[6] = meta.session & 255;
     u32(payload, 7, meta.total); u32(payload, 11, meta.crc); u32(payload, 15, meta.offset); u32(payload, 19, chunk.length);
     payload.set(chunk, HDR);
@@ -251,23 +318,63 @@ var STX = (function () {
       var cw = rsEncode(payload.subarray(j * k, j * k + k), nsym);
       for (var i = 0; i < BLOCK; i++) stream[i * nb + j] = cw[i];
     }
-    var grid = new Uint8Array(cols * rows), cells = dataCells(cols, rows), seed = 0x9e3779b9;
-    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) { var kd = cellKind(c, r, cols, rows); if (kd) grid[r * cols + c] = kd === 1 ? 1 : 0; }
-    for (var t = 0; t < cells.length; t++) {
-      var bit;
-      if (t < stream.length * 8) bit = (stream[t >> 3] >> (7 - (t & 7))) & 1;
-      else { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; bit = seed & 1; }
-      grid[cells[t]] = bit;
+    var grid = new Uint8Array(cols * rows), cells = dataCells(cols, rows, bpp), seed = 0x9e3779b9;
+    if (bpp === 1) {
+      for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+        var kd = cellKind(c, r, cols, rows, 1);
+        if (kd) grid[r * cols + c] = kd === 1 ? 1 : 0;
+      }
+      var totBits = stream.length * 8;
+      for (var t = 0; t < cells.length; t++) {
+        var bit;
+        if (t < totBits) bit = (stream[t >> 3] >> (7 - (t & 7))) & 1;
+        else { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; bit = seed & 1; }
+        grid[cells[t]] = bit;
+      }
+    } else {
+      for (var r2 = 0; r2 < rows; r2++) for (var c2 = 0; c2 < cols; c2++) {
+        var kd2 = cellKind(c2, r2, cols, rows, 3);
+        if (kd2 === 1) grid[r2 * cols + c2] = 0;
+        else if (kd2 === 2) grid[r2 * cols + c2] = 7;
+        else if (kd2 === 3) grid[r2 * cols + c2] = calColorAt(c2, r2, cols, rows);
+      }
+      var totBits3 = stream.length * 8, bi = 0;
+      for (var t3 = 0; t3 < cells.length; t3++) {
+        var v = 0;
+        for (var b = 0; b < 3; b++) {
+          var bt;
+          if (bi < totBits3) bt = (stream[bi >> 3] >> (7 - (bi & 7))) & 1;
+          else { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; bt = seed & 1; }
+          v = (v << 1) | bt;
+          bi++;
+        }
+        var idx = cells[t3];
+        grid[idx] = v ^ colorMask(idx, cols);
+      }
     }
     return grid;
   }
 
-  // ---------- frame decode from a bit grid ----------
-  function decodeGrid(bits, cols, rows) {
-    var nb = blocksFor(cols, rows);
+  // ---------- frame decode from a grid ----------
+  function decodeGrid(vals, cols, rows, bpp) {
+    bpp = bpp === 3 ? 3 : 1;
+    var nb = blocksFor(cols, rows, bpp);
     if (nb < 1) return null;
-    var cells = dataCells(cols, rows), stream = new Uint8Array(nb * BLOCK);
-    for (var t = 0; t < stream.length * 8; t++) if (bits[cells[t]]) stream[t >> 3] |= 1 << (7 - (t & 7));
+    var cells = dataCells(cols, rows, bpp), stream = new Uint8Array(nb * BLOCK);
+    var totBits = stream.length * 8;
+    if (bpp === 1) {
+      for (var t = 0; t < totBits; t++) if (vals[cells[t]]) stream[t >> 3] |= 1 << (7 - (t & 7));
+    } else {
+      var bi = 0;
+      for (var t3 = 0; t3 < cells.length && bi < totBits; t3++) {
+        var idx = cells[t3];
+        var v = (vals[idx] ^ colorMask(idx, cols)) & 7;
+        if (v & 4) stream[bi >> 3] |= 1 << (7 - (bi & 7));
+        if (++bi < totBits && (v & 2)) stream[bi >> 3] |= 1 << (7 - (bi & 7));
+        if (++bi < totBits && (v & 1)) stream[bi >> 3] |= 1 << (7 - (bi & 7));
+        bi++;
+      }
+    }
     function block(j) { var cw = new Uint8Array(BLOCK); for (var i = 0; i < BLOCK; i++) cw[i] = stream[i * nb + j]; return cw; }
     for (var e = 0; e < ECC_LEVELS.length; e++) {
       var nsym = ECC_LEVELS[e], k = BLOCK - nsym, first;
@@ -284,7 +391,7 @@ var STX = (function () {
       return {
         flags: payload[2] & 15, idx: payload[3], count: payload[4], session: (payload[5] << 8) | payload[6],
         total: r32(payload, 7), crc: r32(payload, 11), offset: r32(payload, 15),
-        chunk: payload.slice(HDR, HDR + len), nsym: nsym, corrected: nerr, blocks: nb
+        chunk: payload.slice(HDR, HDR + len), nsym: nsym, corrected: nerr, blocks: nb, bpp: bpp
       };
     }
     return null;
@@ -428,6 +535,105 @@ var STX = (function () {
     return best;
   }
 
+  function rgbAt(D, W, H, x, y, h) {
+    x = Math.floor(x); y = Math.floor(y);
+    var sr = 0, sg = 0, sb = 0, n = 0;
+    for (var yy = y - h; yy <= y + h; yy++) for (var xx = x - h; xx <= x + h; xx++) {
+      if (xx >= 0 && yy >= 0 && xx < W && yy < H) {
+        var p = (yy * W + xx) << 2;
+        sr += D[p]; sg += D[p + 1]; sb += D[p + 2]; n++;
+      }
+    }
+    return n ? [sr / n, sg / n, sb / n] : [255, 255, 255];
+  }
+
+  function gridXY(R, cols, rows, c, r) {
+    var t = (c - 3) / (cols - 7), v = (r - 3) / (rows - 7);
+    var tx = R.TL.x + (R.TR.x - R.TL.x) * t, ty = R.TL.y + (R.TR.y - R.TL.y) * t;
+    var bx = R.BL.x + (R.BR.x - R.BL.x) * t, by = R.BL.y + (R.BR.y - R.BL.y) * t;
+    return [tx + (bx - tx) * v, ty + (by - ty) * v];
+  }
+
+  function detectColorCal(D, W, H, R, cols, rows) {
+    if (cols < MIN_DIM_COLOR || rows < MIN_DIM_COLOR) return null;
+    var h = R.u >= 2 ? 1 : 0;
+    var cal = new Array(8), satOk = 0;
+    var rLo = 0, rHi = 0, gLo = 0, gHi = 0, bLo = 0, bHi = 0;
+    for (var k = 0; k < 8; k++) {
+      var p1 = gridXY(R, cols, rows, 8 + k * 2 + 0.5, 4.5);
+      var p2 = gridXY(R, cols, rows, cols - 24 + k * 2 + 0.5, rows - 5.5);
+      var c1 = rgbAt(D, W, H, p1[0], p1[1], h);
+      var c2 = rgbAt(D, W, H, p2[0], p2[1], h);
+      var rgb = [(c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2, (c1[2] + c2[2]) / 2];
+      cal[k] = rgb;
+      if (k & 4) rHi += rgb[0]; else rLo += rgb[0];
+      if (k & 2) gHi += rgb[1]; else gLo += rgb[1];
+      if (k & 1) bHi += rgb[2]; else bLo += rgb[2];
+      if (k >= 1 && k <= 6) {
+        var mx = Math.max(rgb[0], rgb[1], rgb[2]), mn = Math.min(rgb[0], rgb[1], rgb[2]);
+        if (mx - mn > 45) satOk++;
+      }
+    }
+    rLo /= 4; rHi /= 4; gLo /= 4; gHi /= 4; bLo /= 4; bHi /= 4;
+    if (satOk < 5 || (rHi - rLo) < 50 || (gHi - gLo) < 50 || (bHi - bLo) < 50) return null;
+    return { cal: cal, rThr: (rLo + rHi) / 2, gThr: (gLo + gHi) / 2, bThr: (bLo + bHi) / 2 };
+  }
+
+  function sampleColorGrid(D, W, H, R, cols, rows, calInfo, kernel, mode) {
+    var vals = new Uint8Array(cols * rows), cells = dataCells(cols, rows, 3);
+    var cal = calInfo.cal, rT = calInfo.rThr, gT = calInfo.gThr, bT = calInfo.bThr;
+    var tlx = R.TL.x, tly = R.TL.y, dtx = R.TR.x - tlx, dty = R.TR.y - tly;
+    var blx = R.BL.x, bly = R.BL.y, dbx = R.BR.x - blx, dby = R.BR.y - bly;
+    var invC = 1 / (cols - 7), invR = 1 / (rows - 7);
+    for (var i = 0; i < cells.length; i++) {
+      var idx = cells[i], r = (idx / cols) | 0, c = idx - r * cols;
+      var t = (c - 3) * invC, v = (r - 3) * invR;
+      var tx = tlx + dtx * t, ty = tly + dty * t;
+      var bx = blx + dbx * t, by = bly + dby * t;
+      var fx = tx + (bx - tx) * v, fy = ty + (by - ty) * v;
+      var rr, gg, bb;
+      if (kernel === 0) { // 1x1 center pixel
+        var px = Math.floor(fx), py = Math.floor(fy);
+        if (px >= 0 && py >= 0 && px < W && py < H) {
+          var p0 = (py * W + px) << 2;
+          rr = D[p0]; gg = D[p0 + 1]; bb = D[p0 + 2];
+        } else { rr = gg = bb = 255; }
+      } else if (kernel === 2) { // symmetric 2x2 inner core (ideal for 4px+ under YUV 4:2:0)
+        var x0 = Math.floor(fx - 0.5), y0 = Math.floor(fy - 0.5);
+        var sr2 = 0, sg2 = 0, sb2 = 0, n2 = 0;
+        for (var yy2 = y0; yy2 <= y0 + 1; yy2++) for (var xx2 = x0; xx2 <= x0 + 1; xx2++) {
+          if (xx2 >= 0 && yy2 >= 0 && xx2 < W && yy2 < H) {
+            var p2 = (yy2 * W + xx2) << 2;
+            sr2 += D[p2]; sg2 += D[p2 + 1]; sb2 += D[p2 + 2]; n2++;
+          }
+        }
+        if (n2) { rr = sr2 / n2; gg = sg2 / n2; bb = sb2 / n2; } else { rr = gg = bb = 255; }
+      } else { // 3x3 average (best for noisy / large cells)
+        var cx = Math.floor(fx), cy = Math.floor(fy);
+        var sr = 0, sg = 0, sb = 0, n = 0;
+        for (var yy = cy - 1; yy <= cy + 1; yy++) for (var xx = cx - 1; xx <= cx + 1; xx++) {
+          if (xx >= 0 && yy >= 0 && xx < W && yy < H) {
+            var p = (yy * W + xx) << 2;
+            sr += D[p]; sg += D[p + 1]; sb += D[p + 2]; n++;
+          }
+        }
+        if (n) { rr = sr / n; gg = sg / n; bb = sb / n; } else { rr = gg = bb = 255; }
+      }
+      if (mode === 'thresh') {
+        vals[idx] = (rr >= rT ? 4 : 0) | (gg >= gT ? 2 : 0) | (bb >= bT ? 1 : 0);
+      } else {
+        var best = 0, bestD = 1e9;
+        for (var k = 0; k < 8; k++) {
+          var dr = rr - cal[k][0], dg = gg - cal[k][1], db = bb - cal[k][2];
+          var d2 = dr * dr + dg * dg + db * db;
+          if (d2 < bestD) { bestD = d2; best = k; }
+        }
+        vals[idx] = best;
+      }
+    }
+    return vals;
+  }
+
   function sampleGrid(L, W, H, R, cols, rows, thr) {
     var bits = new Uint8Array(cols * rows), h = R.u >= 2.5 ? 1 : 0;
     for (var r = 0; r < rows; r++) {
@@ -452,9 +658,9 @@ var STX = (function () {
     return out;
   }
 
-  // Decode a single image. Returns {frame, rect, cols, rows} | {error, rect?}
+  // Decode a single image. Returns {frame, rect, cols, rows, color} | {error, rect?}
   function decodeImage(img) {
-    var W = img.width, H = img.height, L = toLuma(img), lastRect = null, lastErr = '未找到定位标记（四角的回字形方块）';
+    var W = img.width, H = img.height, D = img.data, L = toLuma(img), lastRect = null, lastErr = '未找到定位标记（四角的回字形方块）';
     var passes = [[128, 0], [128, 1], [96, 1], [160, 1]]; // [threshold, majority-filter]
     for (var ti = 0; ti < passes.length; ti++) {
       var thr = passes[ti][0], bin = new Uint8Array(W * H);
@@ -474,10 +680,22 @@ var STX = (function () {
           var cols = cs[a], rows = rs[b];
           if (tried[cols + 'x' + rows] || cols < MIN_DIM || rows < MIN_DIM || !(cols & 1) || !(rows & 1)) continue;
           tried[cols + 'x' + rows] = 1;
+          var calInfo = detectColorCal(D, W, H, R, cols, rows), frameErr = null;
+          if (calInfo) {
+            var ks = R.u >= 3.2 ? [2, 0, 1] : [0, 2];
+            var kNames = { 0: '1x1', 1: '3x3', 2: '2x2' };
+            var modes = ['nearest', 'thresh'];
+            for (var ki = 0; ki < ks.length; ki++) for (var mi = 0; mi < modes.length; mi++) {
+              var vals = sampleColorGrid(D, W, H, R, cols, rows, calInfo, ks[ki], modes[mi]);
+              var cfr = decodeGrid(vals, cols, rows, 3);
+              if (cfr && !cfr.error) return { frame: cfr, rect: R, cols: cols, rows: rows, color: true, method: modes[mi] + '+' + kNames[ks[ki]] };
+              if (cfr && cfr.error && !frameErr) frameErr = cfr.error;
+            }
+          }
           var bits = sampleGrid(L, W, H, R, cols, rows, thr);
-          var fr = decodeGrid(bits, cols, rows);
-          if (fr && !fr.error) return { frame: fr, rect: R, cols: cols, rows: rows };
-          lastErr = fr && fr.error ? fr.error : ('点阵 ' + cols + '×' + rows + ' 解码失败');
+          var fr = decodeGrid(bits, cols, rows, 1);
+          if (fr && !fr.error) return { frame: fr, rect: R, cols: cols, rows: rows, color: false, method: 'bw' };
+          lastErr = frameErr || (fr && fr.error) || ('点阵 ' + cols + '×' + rows + ' 解码失败');
           if (!lastRect) lastRect = { rect: R, cols: cols, rows: rows };
         }
       }
@@ -486,7 +704,7 @@ var STX = (function () {
   }
 
   return {
-    QUIET: QUIET, MIN_DIM: MIN_DIM, HDR: HDR, BLOCK: BLOCK,
+    QUIET: QUIET, MIN_DIM: MIN_DIM, MIN_DIM_COLOR: MIN_DIM_COLOR, HDR: HDR, BLOCK: BLOCK, PALETTE: PALETTE,
     rsEncode: rsEncode, rsDecode: rsDecode, crc32: crc32,
     cellKind: cellKind, blocksFor: blocksFor, payloadCap: payloadCap,
     encodeFrame: encodeFrame, decodeGrid: decodeGrid, decodeImage: decodeImage
@@ -499,9 +717,52 @@ var STX = (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var drop = $('drop'), log = $('log'), out = $('out'), progress = $('progress'), slots = $('slots'), dbg = $('dbg');
+  var fname = $('fname'), autocopy = $('autocopy'), histBox = $('hist-box'), histList = $('hist-list');
   var session = null, seq = 0, queue = Promise.resolve();
+  var HIST_KEY = 'stx-rx-history-v1', MAX_HIST = 20, MAX_HIST_CHARS = 1200000;
+  var history = [], activeHistId = null;
 
+  try { autocopy.checked = localStorage.getItem('stx-autocopy') === '1'; } catch (e) {}
+  autocopy.addEventListener('change', function () {
+    try { localStorage.setItem('stx-autocopy', this.checked ? '1' : '0'); } catch (e) {}
+  });
+
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function localStamp(d) {
+    d = d || new Date();
+    return '' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' +
+      pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds());
+  }
+  function localTime(d) {
+    d = d || new Date();
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
   function kb(n) { return n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB'; }
+
+  function sanitizeTag(s) {
+    return s.replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').trim().replace(/\s+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20);
+  }
+
+  function suggestName(text, stamp) {
+    stamp = stamp || localStamp();
+    var trimmed = text.trim();
+    if (!trimmed) return 'screentext-' + stamp + '.txt';
+    var head = trimmed.slice(0, 4000);
+    if (/==\s*Physical Plan\s*==/i.test(head)) return stamp + '_physical_plan.txt';
+    if ((trimmed[0] === '{' || trimmed[0] === '[') && trimmed.length < 500000) {
+      try { JSON.parse(trimmed); return stamp + '.json'; } catch (e) {}
+    }
+    var hasErr = /\b(ERROR|FATAL|Exception|Traceback|OutOfMemoryError)\b|Caused by:/.test(text);
+    var hasLog = /\[(INFO|WARN|ERROR|DEBUG)\]|\b\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(head);
+    if (hasLog) return stamp + (hasErr ? '_error.log' : '_log.log');
+    if (hasErr) return stamp + '_error.log';
+    if (/^\s*(WITH\b|SELECT\b|CREATE\s+(?:EXTERNAL\s+)?TABLE\b|INSERT\s+(?:INTO|OVERWRITE)\b|ALTER\s+TABLE\b)/i.test(head)) return stamp + '_query.sql';
+    if (/^#!\/bin\/(ba)?sh|\bspark-submit\b/m.test(head)) return stamp + '_script.sh';
+    var firstLine = (trimmed.split(/\r?\n/).find(function (l) { return l.trim().length > 0; }) || '');
+    var tag = sanitizeTag(firstLine);
+    return tag ? (stamp + '_' + tag + '.txt') : ('screentext-' + stamp + '.txt');
+  }
+
   function addLog(ok, text) {
     var li = document.createElement('li');
     li.className = ok ? 'ok' : 'bad';
@@ -509,9 +770,19 @@ var STX = (function () {
     log.insertBefore(li, log.firstChild);
   }
 
+  function setOutput(text, name, infoText) {
+    out.value = text;
+    fname.value = name || suggestName(text);
+    $('rinfo').textContent = infoText || '';
+    $('copy').disabled = $('save').disabled = fname.disabled = !text;
+  }
+
   function reset() {
-    session = null; log.innerHTML = ''; slots.innerHTML = ''; out.value = ''; $('rinfo').textContent = '';
-    progress.textContent = '等待截图…'; $('copy').disabled = $('save').disabled = true;
+    session = null; activeHistId = null;
+    log.innerHTML = ''; slots.innerHTML = '';
+    setOutput('', '', '');
+    progress.textContent = '等待截图…'; progress.className = 'grow muted';
+    renderHistory();
   }
   $('reset').addEventListener('click', reset);
 
@@ -534,7 +805,7 @@ var STX = (function () {
   }
 
   function drawDebug(bmp, res) {
-    var scale = Math.min(1, 940 / bmp.width);
+    var scale = Math.min(1, 960 / bmp.width);
     dbg.width = Math.round(bmp.width * scale); dbg.height = Math.round(bmp.height * scale);
     var ctx = dbg.getContext('2d');
     ctx.drawImage(bmp, 0, 0, dbg.width, dbg.height);
@@ -545,12 +816,13 @@ var STX = (function () {
     [R.TL, R.TR, R.BR, R.BL].forEach(function (p, i) { ctx[i ? 'lineTo' : 'moveTo'](p.x * scale, p.y * scale); });
     ctx.closePath(); ctx.stroke();
     ctx.fillStyle = '#e53935'; ctx.font = '12px sans-serif';
-    ctx.fillText(res.cols + '×' + res.rows + ' 格，约 ' + R.u.toFixed(2) + ' px/格', R.TL.x * scale + 4, R.TL.y * scale - 6);
+    var tag = (res.color ? '8色 ' : '黑白 ') + res.cols + '×' + res.rows + ' 格，约 ' + R.u.toFixed(2) + ' px/格' + (res.method ? ' (' + res.method + ')' : '');
+    ctx.fillText(tag, R.TL.x * scale + 4, Math.max(14, R.TL.y * scale - 6));
   }
 
   function handle(blob, label) {
     queue = queue.then(function () {
-      progress.textContent = '识别中…';
+      progress.textContent = '识别中…'; progress.className = 'grow muted';
       return loadImage(blob).then(function (bmp) {
         return new Promise(function (r) { setTimeout(r, 16); }).then(function () {
           var c = document.createElement('canvas');
@@ -573,27 +845,147 @@ var STX = (function () {
     if (!session || session.id !== f.session || session.total !== f.total || session.crc !== f.crc) {
       if (session && !session.done) addLog(false, '检测到新的一组内容，已丢弃之前未收齐的截图');
       session = { id: f.session, count: f.count, total: f.total, crc: f.crc, flags: f.flags, parts: {}, done: false };
-      out.value = ''; $('rinfo').textContent = ''; $('copy').disabled = $('save').disabled = true;
+      activeHistId = null;
+      setOutput('', '', '');
     }
     var dup = !!session.parts[f.idx];
     session.parts[f.idx] = f;
-    addLog(true, label + '：第 ' + (f.idx + 1) + '/' + f.count + ' 张' + (dup ? '（重复）' : '') + '，' + res.cols + '×' + res.rows +
-      ' 格，纠错 ' + (f.nsym / 255 * 100).toFixed(1) + '%，修正 ' + f.corrected + ' 字节，' + ms + ' ms');
+    var modeTxt = res.color ? '8色' : '黑白';
+    addLog(true, label + '：第 ' + (f.idx + 1) + '/' + f.count + ' 张' + (dup ? '（重复）' : '') + '，' + modeTxt + ' ' +
+      res.cols + '×' + res.rows + ' 格，纠错 ' + (f.nsym / 255 * 100).toFixed(1) + '%，修正 ' + f.corrected + ' 字节，' + ms + ' ms');
     renderSlots();
     updateProgress();
     if (!session.done && Object.keys(session.parts).length === session.count) finish();
   }
 
   function updateProgress() {
-    if (!session) { progress.textContent = '等待截图…'; return; }
+    if (!session) { progress.textContent = '等待截图…'; progress.className = 'grow muted'; return; }
     var got = Object.keys(session.parts).length;
-    progress.textContent = session.done ? '已完成' : ('已收到 ' + got + ' / ' + session.count + ' 张' + (got < session.count ? '，继续粘贴其余截图' : ''));
+    if (session.done) {
+      progress.textContent = '已完成（共 ' + session.count + ' 张）';
+      progress.className = 'grow ok';
+      return;
+    }
+    var missing = [];
+    for (var i = 0; i < session.count; i++) if (!session.parts[i]) missing.push(i + 1);
+    progress.textContent = '已收到 ' + got + ' / ' + session.count + ' 张' +
+      (missing.length ? ('，还缺第 ' + missing.slice(0, 8).join('、') + (missing.length > 8 ? ' 等' : '') + ' 张') : '');
+    progress.className = 'grow warn';
   }
 
   function inflate(bytes) {
     var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
     return new Response(stream).arrayBuffer().then(function (b) { return new Uint8Array(b); });
   }
+
+  function copyText(text, onOk) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(onOk, fallback);
+    } else fallback();
+    function fallback() {
+      var prev = out.value;
+      if (out.value !== text) out.value = text;
+      out.select();
+      try { if (document.execCommand('copy') && onOk) onOk(); } catch (e) {}
+      if (prev !== text) out.value = prev;
+    }
+  }
+
+  function downloadText(text, filename) {
+    var name = (filename || '').trim() || suggestName(text);
+    if (!/\.[a-z0-9]{1,8}$/i.test(name)) name += '.txt';
+    var url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    var a = document.createElement('a');
+    a.href = url; a.download = name; a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  }
+
+  // ---------- History ----------
+  function loadHistory() {
+    try {
+      var raw = localStorage.getItem(HIST_KEY);
+      if (raw) {
+        var arr = JSON.parse(raw);
+        if (Array.isArray(arr)) history = arr;
+      }
+    } catch (e) { history = []; }
+    renderHistory();
+  }
+
+  function persistHistory() {
+    while (history.length > MAX_HIST) history.pop();
+    var totalChars = 0;
+    for (var i = 0; i < history.length; i++) totalChars += history[i].text.length;
+    while (history.length > 1 && totalChars > MAX_HIST_CHARS) {
+      totalChars -= history.pop().text.length;
+    }
+    try { localStorage.setItem(HIST_KEY, JSON.stringify(history)); }
+    catch (e) {
+      while (history.length > 1) {
+        history.pop();
+        try { localStorage.setItem(HIST_KEY, JSON.stringify(history)); break; } catch (e2) {}
+      }
+    }
+  }
+
+  function pushHistory(text, name, rawLen, chars) {
+    var now = new Date();
+    var preview = (text.trim().split(/\r?\n/).find(function (l) { return l.trim(); }) || '').trim().slice(0, 90);
+    if (history.length && history[0].text === text) {
+      history[0].time = localTime(now);
+      activeHistId = history[0].id;
+    } else {
+      var item = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), time: localTime(now), name: name, text: text, rawLen: rawLen, chars: chars, preview: preview };
+      history.unshift(item);
+      activeHistId = item.id;
+    }
+    persistHistory();
+    renderHistory();
+  }
+
+  function renderHistory() {
+    histBox.hidden = history.length === 0;
+    histList.innerHTML = '';
+    history.forEach(function (item) {
+      var li = document.createElement('li');
+      if (item.id === activeHistId) li.className = 'cur';
+      var meta = document.createElement('div'); meta.className = 'h-meta';
+      var top = document.createElement('div'); top.className = 'h-top';
+      var nm = document.createElement('span'); nm.className = 'h-name'; nm.textContent = item.name;
+      var st = document.createElement('span'); st.className = 'h-stat'; st.textContent = item.time + ' · ' + kb(item.rawLen) + ' · ' + item.chars + ' 字';
+      top.appendChild(nm); top.appendChild(st);
+      var pv = document.createElement('div'); pv.className = 'h-prev'; pv.textContent = item.preview || '(空文本)';
+      meta.appendChild(top); meta.appendChild(pv);
+
+      var acts = document.createElement('div'); acts.className = 'h-acts';
+      var bView = document.createElement('button'); bView.type = 'button'; bView.textContent = '查看';
+      bView.addEventListener('click', function () {
+        activeHistId = item.id;
+        setOutput(item.text, item.name, '历史记录（' + item.time + '）：' + item.chars + ' 字，' + kb(item.rawLen));
+        renderHistory();
+      });
+      var bCopy = document.createElement('button'); bCopy.type = 'button'; bCopy.textContent = '复制';
+      bCopy.addEventListener('click', function () {
+        copyText(item.text, function () { bCopy.textContent = '已复制'; setTimeout(function () { bCopy.textContent = '复制'; }, 1200); });
+      });
+      var bSave = document.createElement('button'); bSave.type = 'button'; bSave.textContent = '另存';
+      bSave.addEventListener('click', function () { downloadText(item.text, item.name); });
+      var bDel = document.createElement('button'); bDel.type = 'button'; bDel.textContent = '×'; bDel.title = '删除此条';
+      bDel.addEventListener('click', function () {
+        history = history.filter(function (x) { return x.id !== item.id; });
+        persistHistory(); renderHistory();
+      });
+      acts.appendChild(bView); acts.appendChild(bCopy); acts.appendChild(bSave); acts.appendChild(bDel);
+      li.appendChild(meta); li.appendChild(acts);
+      histList.appendChild(li);
+    });
+  }
+
+  $('hist-clear').addEventListener('click', function () {
+    history = []; activeHistId = null;
+    try { localStorage.removeItem(HIST_KEY); } catch (e) {}
+    renderHistory();
+  });
 
   function finish() {
     var buf = new Uint8Array(session.total);
@@ -603,27 +995,28 @@ var STX = (function () {
     var z = session.flags & 1;
     (z ? inflate(buf) : Promise.resolve(buf)).then(function (raw) {
       var text = new TextDecoder('utf-8').decode(raw);
-      out.value = text;
-      $('rinfo').textContent = '还原成功：' + Array.from(text).length + ' 字，' + kb(raw.length) + (z ? '（传输 ' + kb(buf.length) + '）' : '') + '，CRC 校验通过';
-      $('copy').disabled = $('save').disabled = false;
+      var chars = Array.from(text).length;
+      var name = suggestName(text);
+      var baseInfo = '还原成功：' + chars + ' 字，' + kb(raw.length) + (z ? '（传输 ' + kb(buf.length) + '）' : '') + '，CRC 校验通过';
+      setOutput(text, name, baseInfo);
+      pushHistory(text, name, raw.length, chars);
       updateProgress();
+      if (autocopy.checked) {
+        copyText(text, function () { $('rinfo').textContent = baseInfo + ' · 已自动复制'; });
+      }
     }).catch(function (e) { addLog(false, '解压失败：' + e.message); });
   }
 
   $('copy').addEventListener('click', function () {
-    var done = function () { $('copy').textContent = '已复制'; setTimeout(function () { $('copy').textContent = '复制全文'; }, 1500); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(out.value).then(done, fallback);
-    else fallback();
-    function fallback() { out.select(); document.execCommand('copy'); done(); }
+    copyText(out.value, function () {
+      $('copy').textContent = '已复制';
+      setTimeout(function () { $('copy').textContent = '复制全文'; }, 1500);
+    });
   });
-  $('save').addEventListener('click', function () {
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([out.value], { type: 'text/plain;charset=utf-8' }));
-    a.download = 'screentext-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '') + '.txt';
-    a.click();
-  });
+  $('save').addEventListener('click', function () { downloadText(out.value, fname.value); });
 
   document.addEventListener('paste', function (e) {
+    if (document.activeElement === fname) return; // allow normal paste into filename input
     var items = (e.clipboardData && e.clipboardData.items) || [], n = 0;
     for (var i = 0; i < items.length; i++) if (items[i].type.indexOf('image/') === 0) { handle(items[i].getAsFile(), '截图 ' + (++seq)); n++; }
     if (!n) addLog(false, '剪贴板里没有图片');
@@ -641,7 +1034,8 @@ var STX = (function () {
     Array.prototype.forEach.call(e.dataTransfer.files, function (f) { if (f.type.indexOf('image/') === 0) handle(f, f.name); });
   });
 
-  window.STX_RX = { handle: handle, get output() { return out.value; } };
+  loadHistory();
+  window.STX_RX = { handle: handle, get output() { return out.value; }, suggestName: suggestName };
 })();
 </script>
 </body>

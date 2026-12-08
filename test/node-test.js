@@ -13,7 +13,7 @@ for (const nsym of [16,32,48,64]) {
   }
   console.log('RS nsym',nsym,'ok',ok,'/200');
 }
-// render + decode
+// render + decode (BW)
 function render(grid, cols, rows, cell, W, H, ox, oy, noise){
   const img={width:W,height:H,data:new Uint8ClampedArray(W*H*4)};
   for(let i=0;i<W*H;i++){const v=(Math.random()*255)|0;img.data[i*4]=v;img.data[i*4+1]=(v*7)&255;img.data[i*4+2]=v;img.data[i*4+3]=255;}
@@ -27,13 +27,73 @@ function render(grid, cols, rows, cell, W, H, ox, oy, noise){
   return img;
 }
 for (const [cell,cols,rows,noise] of [[3,301,201,0],[2,401,251,0],[4,151,101,0.02],[3,501,301,0.03]]) {
-  const nsym=32, cap=STX.payloadCap(cols,rows,nsym);
+  const nsym=32, cap=STX.payloadCap(cols,rows,nsym,1);
   const chunk=rnd(cap);
   const meta={flags:1,idx:0,count:1,session:1234,total:cap,crc:STX.crc32(chunk),offset:0};
-  const grid=STX.encodeFrame(meta,chunk,cols,rows,nsym);
+  const grid=STX.encodeFrame(meta,chunk,cols,rows,nsym,1);
   const W=(cols+20)*cell+100,H=(rows+20)*cell+80;
   const img=render(grid,cols,rows,cell,W,H,37,23,noise);
   const t0=Date.now(); const res=STX.decodeImage(img); const dt=Date.now()-t0;
-  const ok=res.frame && res.frame.chunk.length===cap && res.frame.chunk.every((v,i)=>v===chunk[i]);
-  console.log(`cell=${cell} ${cols}x${rows} noise=${noise} cap=${cap}B ->`, ok?'OK':'FAIL', res.error||'', res.frame?`corrected=${res.frame.corrected}`:'', dt+'ms');
+  const ok=res.frame && !res.color && res.frame.chunk.length===cap && res.frame.chunk.every((v,i)=>v===chunk[i]);
+  console.log(`[BW] cell=${cell} ${cols}x${rows} noise=${noise} cap=${cap}B ->`, ok?'OK':'FAIL', res.error||'', res.frame?`corrected=${res.frame.corrected}`:'', dt+'ms');
+  if(!ok) process.exitCode = 1;
+}
+
+// render + decode (8-color, incl. YUV 4:2:0 chroma subsampling & night-light tint)
+function renderColor(grid, cols, rows, cell, W, H, ox, oy, opts={}){
+  const img={width:W,height:H,data:new Uint8ClampedArray(W*H*4)};
+  for(let i=0;i<W*H;i++){const v=(Math.random()*255)|0;img.data[i*4]=v;img.data[i*4+1]=(v*7)&255;img.data[i*4+2]=v;img.data[i*4+3]=255;}
+  const Q=STX.QUIET, cw=(cols+2*Q)*cell, ch=(rows+2*Q)*cell;
+  for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){
+    const c=Math.floor(x/cell)-Q, r=Math.floor(y/cell)-Q;
+    let rgb=[255,255,255];
+    if(c>=0&&r>=0&&c<cols&&r<rows) rgb=STX.PALETTE[grid[r*cols+c]];
+    let [rr,gg,bb]=rgb;
+    if(opts.tint){ // simulate warm night-light + lower contrast
+      rr = Math.round(18 + rr * 0.88);
+      gg = Math.round(14 + gg * 0.80);
+      bb = Math.round(10 + bb * 0.62);
+    }
+    if(opts.noise && Math.random()<opts.noise){ rr=255-rr; gg=255-gg; bb=255-bb; }
+    const p=((oy+y)*W+ox+x)*4; img.data[p]=rr; img.data[p+1]=gg; img.data[p+2]=bb; img.data[p+3]=255;
+  }
+  if(opts.yuv420){ // simulate YUV 4:2:0 2x2 chroma subsampling (RDP / JPEG)
+    const d=img.data;
+    for(let y=0;y<H-1;y+=2)for(let x=0;x<W-1;x+=2){
+      const ps=[((y)*W+x)*4,((y)*W+x+1)*4,((y+1)*W+x)*4,((y+1)*W+x+1)*4];
+      const Ys=[]; let cb=0, cr=0;
+      for(const p of ps){
+        const r=d[p],g=d[p+1],b=d[p+2];
+        const Y=0.299*r+0.587*g+0.114*b;
+        Ys.push(Y); cb+=-0.1687*r-0.3313*g+0.5*b; cr+=0.5*r-0.4187*g-0.0813*b;
+      }
+      cb/=4; cr/=4;
+      for(let i=0;i<4;i++){
+        const p=ps[i], Y=Ys[i];
+        d[p]=Math.max(0,Math.min(255,Math.round(Y+1.402*cr)));
+        d[p+1]=Math.max(0,Math.min(255,Math.round(Y-0.34414*cb-0.71414*cr)));
+        d[p+2]=Math.max(0,Math.min(255,Math.round(Y+1.772*cb)));
+      }
+    }
+  }
+  return img;
+}
+for (const [cell,cols,rows,opts,label] of [
+  [4,301,201,{},'clean'],
+  [3,301,201,{},'3px-clean'],
+  [4,251,151,{yuv420:true},'4px-yuv420'],
+  [4,251,151,{tint:true,yuv420:true},'4px-tint+yuv420'],
+  [4,301,201,{noise:0.02,yuv420:true},'4px-noise2%+yuv420'],
+  [4,461,231,{yuv420:true},'1080p-full-4px-yuv420']
+]) {
+  const nsym=32, cap=STX.payloadCap(cols,rows,nsym,3);
+  const chunk=rnd(cap);
+  const meta={flags:3,idx:0,count:1,session:5678,total:cap,crc:STX.crc32(chunk),offset:0};
+  const grid=STX.encodeFrame(meta,chunk,cols,rows,nsym,3);
+  const W=(cols+20)*cell+100,H=(rows+20)*cell+80;
+  const img=renderColor(grid,cols,rows,cell,W,H,37,23,opts);
+  const t0=Date.now(); const res=STX.decodeImage(img); const dt=Date.now()-t0;
+  const ok=res.frame && res.color && res.frame.chunk.length===cap && res.frame.chunk.every((v,i)=>v===chunk[i]);
+  console.log(`[C8 ${label}] cell=${cell} ${cols}x${rows} cap=${cap}B ->`, ok?'OK':'FAIL', res.error||'', res.frame?`corrected=${res.frame.corrected} ${res.method}`:'', dt+'ms');
+  if(!ok) process.exitCode = 1;
 }

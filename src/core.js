@@ -133,11 +133,24 @@ var STX = (function () {
   // ---------- layout ----------
   // Grid of cols x rows cells (both odd, >= MIN_DIM). Four 7x7 finders in the corners with a
   // 1-cell white separator. Timing lines (alternating, black first) run along the finder centre
-  // rows/cols (row 3, row rows-4, col 3, col cols-4) between the finders. Everything else is data.
-  var QUIET = 4, MIN_DIM = 25, BLOCK = 255, HDR = 23;
+  // rows/cols (row 3, row rows-4, col 3, col cols-4) between the finders.
+  // In 8-color mode (bpp=3), two 16x2 calibration strips (8 colors x 2x2 cells each) sit inside
+  // the top/bottom timing lines so the decoder can dynamically calibrate RGB channels.
+  var QUIET = 4, MIN_DIM = 25, MIN_DIM_COLOR = 33, BLOCK = 255, HDR = 23;
   var ECC_LEVELS = [64, 48, 32, 16]; // try strongest first: a high-ECC codeword is also a valid low-ECC one
+  var PALETTE = [
+    [0, 0, 0], [0, 0, 255], [0, 255, 0], [0, 255, 255],
+    [255, 0, 0], [255, 0, 255], [255, 255, 0], [255, 255, 255]
+  ];
 
-  function cellKind(c, r, cols, rows) { // 0 data, 1 black, 2 white
+  function calColorAt(c, r, cols, rows) { // returns 0..7 if (c,r) is in a color calibration strip, else -1
+    if (cols < MIN_DIM_COLOR || rows < MIN_DIM_COLOR) return -1;
+    if ((r === 4 || r === 5) && c >= 8 && c < 24) return (c - 8) >> 1;
+    if ((r === rows - 6 || r === rows - 5) && c >= cols - 24 && c < cols - 8) return (c - (cols - 24)) >> 1;
+    return -1;
+  }
+
+  function cellKind(c, r, cols, rows, bpp) { // 0 data, 1 black, 2 white, 3 calibration (color mode only)
     var fc = c < 8 ? c : (c >= cols - 8 ? c - (cols - 7) : -9);
     var fr = r < 8 ? r : (r >= rows - 8 ? r - (rows - 7) : -9);
     if (fc !== -9 && fr !== -9) { // corner region (8x8 incl. separator)
@@ -147,31 +160,48 @@ var STX = (function () {
     }
     if (r === 3 || r === rows - 4) return ((c - 8) % 2 === 0) ? 1 : 2;
     if (c === 3 || c === cols - 4) return ((r - 8) % 2 === 0) ? 1 : 2;
+    if (bpp === 3 && calColorAt(c, r, cols, rows) >= 0) return 3;
     return 0;
   }
 
+  function colorMask(idx, cols) {
+    var r = (idx / cols) | 0, c = idx - r * cols;
+    return ((r * 3 + c * 5) ^ (r >> 1)) & 7;
+  }
+
   var layoutCache = {};
-  function dataCells(cols, rows) { // indices (r*cols+c) of data cells in reading order
-    var key = cols + 'x' + rows;
+  function dataCells(cols, rows, bpp) { // indices (r*cols+c) of data cells in reading order
+    bpp = bpp === 3 ? 3 : 1;
+    var key = cols + 'x' + rows + 'x' + bpp;
     if (layoutCache[key]) return layoutCache[key];
     var out = [];
-    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) if (cellKind(c, r, cols, rows) === 0) out.push(r * cols + c);
+    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) if (cellKind(c, r, cols, rows, bpp) === 0) out.push(r * cols + c);
     return (layoutCache[key] = new Uint32Array(out));
   }
-  function blocksFor(cols, rows) { return Math.floor(dataCells(cols, rows).length / (BLOCK * 8)); }
-  function payloadCap(cols, rows, nsym) { return blocksFor(cols, rows) * (BLOCK - nsym) - HDR; }
+  function blocksFor(cols, rows, bpp) {
+    bpp = bpp === 3 ? 3 : 1;
+    return Math.floor((dataCells(cols, rows, bpp).length * bpp) / (BLOCK * 8));
+  }
+  function payloadCap(cols, rows, nsym, bpp) {
+    return blocksFor(cols, rows, bpp) * (BLOCK - nsym) - HDR;
+  }
 
   // ---------- frame encode ----------
   function u32(b, o, v) { b[o] = v >>> 24; b[o + 1] = (v >>> 16) & 255; b[o + 2] = (v >>> 8) & 255; b[o + 3] = v & 255; }
   function r32(b, o) { return ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0; }
 
-  // returns Uint8Array(cols*rows) of 0/1 (1 = black)
-  function encodeFrame(meta, chunk, cols, rows, nsym) {
-    var nb = blocksFor(cols, rows), k = BLOCK - nsym;
+  // returns Uint8Array(cols*rows):
+  //   bpp=1 (BW): 0=white, 1=black
+  //   bpp=3 (8-color): 0..7 index into PALETTE (0=black, 7=white)
+  function encodeFrame(meta, chunk, cols, rows, nsym, bpp) {
+    bpp = bpp === 3 ? 3 : 1;
+    var nb = blocksFor(cols, rows, bpp), k = BLOCK - nsym;
     var payload = new Uint8Array(nb * k);
     if (HDR + chunk.length > payload.length) throw new Error('chunk too big for grid');
+    var flags = (meta.flags & 15);
+    if (bpp === 3) flags |= 2; else flags &= ~2;
     payload[0] = 0x53; payload[1] = 0x54; payload[3] = meta.idx; payload[4] = meta.count;
-    payload[2] = (meta.flags & 15) | ((nsym / 16) << 4); // low nibble: flags, high nibble: ECC level
+    payload[2] = flags | ((nsym / 16) << 4); // low nibble: flags, high nibble: ECC level
     payload[5] = meta.session >>> 8; payload[6] = meta.session & 255;
     u32(payload, 7, meta.total); u32(payload, 11, meta.crc); u32(payload, 15, meta.offset); u32(payload, 19, chunk.length);
     payload.set(chunk, HDR);
@@ -180,23 +210,63 @@ var STX = (function () {
       var cw = rsEncode(payload.subarray(j * k, j * k + k), nsym);
       for (var i = 0; i < BLOCK; i++) stream[i * nb + j] = cw[i];
     }
-    var grid = new Uint8Array(cols * rows), cells = dataCells(cols, rows), seed = 0x9e3779b9;
-    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) { var kd = cellKind(c, r, cols, rows); if (kd) grid[r * cols + c] = kd === 1 ? 1 : 0; }
-    for (var t = 0; t < cells.length; t++) {
-      var bit;
-      if (t < stream.length * 8) bit = (stream[t >> 3] >> (7 - (t & 7))) & 1;
-      else { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; bit = seed & 1; }
-      grid[cells[t]] = bit;
+    var grid = new Uint8Array(cols * rows), cells = dataCells(cols, rows, bpp), seed = 0x9e3779b9;
+    if (bpp === 1) {
+      for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+        var kd = cellKind(c, r, cols, rows, 1);
+        if (kd) grid[r * cols + c] = kd === 1 ? 1 : 0;
+      }
+      var totBits = stream.length * 8;
+      for (var t = 0; t < cells.length; t++) {
+        var bit;
+        if (t < totBits) bit = (stream[t >> 3] >> (7 - (t & 7))) & 1;
+        else { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; bit = seed & 1; }
+        grid[cells[t]] = bit;
+      }
+    } else {
+      for (var r2 = 0; r2 < rows; r2++) for (var c2 = 0; c2 < cols; c2++) {
+        var kd2 = cellKind(c2, r2, cols, rows, 3);
+        if (kd2 === 1) grid[r2 * cols + c2] = 0;
+        else if (kd2 === 2) grid[r2 * cols + c2] = 7;
+        else if (kd2 === 3) grid[r2 * cols + c2] = calColorAt(c2, r2, cols, rows);
+      }
+      var totBits3 = stream.length * 8, bi = 0;
+      for (var t3 = 0; t3 < cells.length; t3++) {
+        var v = 0;
+        for (var b = 0; b < 3; b++) {
+          var bt;
+          if (bi < totBits3) bt = (stream[bi >> 3] >> (7 - (bi & 7))) & 1;
+          else { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; bt = seed & 1; }
+          v = (v << 1) | bt;
+          bi++;
+        }
+        var idx = cells[t3];
+        grid[idx] = v ^ colorMask(idx, cols);
+      }
     }
     return grid;
   }
 
-  // ---------- frame decode from a bit grid ----------
-  function decodeGrid(bits, cols, rows) {
-    var nb = blocksFor(cols, rows);
+  // ---------- frame decode from a grid ----------
+  function decodeGrid(vals, cols, rows, bpp) {
+    bpp = bpp === 3 ? 3 : 1;
+    var nb = blocksFor(cols, rows, bpp);
     if (nb < 1) return null;
-    var cells = dataCells(cols, rows), stream = new Uint8Array(nb * BLOCK);
-    for (var t = 0; t < stream.length * 8; t++) if (bits[cells[t]]) stream[t >> 3] |= 1 << (7 - (t & 7));
+    var cells = dataCells(cols, rows, bpp), stream = new Uint8Array(nb * BLOCK);
+    var totBits = stream.length * 8;
+    if (bpp === 1) {
+      for (var t = 0; t < totBits; t++) if (vals[cells[t]]) stream[t >> 3] |= 1 << (7 - (t & 7));
+    } else {
+      var bi = 0;
+      for (var t3 = 0; t3 < cells.length && bi < totBits; t3++) {
+        var idx = cells[t3];
+        var v = (vals[idx] ^ colorMask(idx, cols)) & 7;
+        if (v & 4) stream[bi >> 3] |= 1 << (7 - (bi & 7));
+        if (++bi < totBits && (v & 2)) stream[bi >> 3] |= 1 << (7 - (bi & 7));
+        if (++bi < totBits && (v & 1)) stream[bi >> 3] |= 1 << (7 - (bi & 7));
+        bi++;
+      }
+    }
     function block(j) { var cw = new Uint8Array(BLOCK); for (var i = 0; i < BLOCK; i++) cw[i] = stream[i * nb + j]; return cw; }
     for (var e = 0; e < ECC_LEVELS.length; e++) {
       var nsym = ECC_LEVELS[e], k = BLOCK - nsym, first;
@@ -213,7 +283,7 @@ var STX = (function () {
       return {
         flags: payload[2] & 15, idx: payload[3], count: payload[4], session: (payload[5] << 8) | payload[6],
         total: r32(payload, 7), crc: r32(payload, 11), offset: r32(payload, 15),
-        chunk: payload.slice(HDR, HDR + len), nsym: nsym, corrected: nerr, blocks: nb
+        chunk: payload.slice(HDR, HDR + len), nsym: nsym, corrected: nerr, blocks: nb, bpp: bpp
       };
     }
     return null;
@@ -357,6 +427,105 @@ var STX = (function () {
     return best;
   }
 
+  function rgbAt(D, W, H, x, y, h) {
+    x = Math.floor(x); y = Math.floor(y);
+    var sr = 0, sg = 0, sb = 0, n = 0;
+    for (var yy = y - h; yy <= y + h; yy++) for (var xx = x - h; xx <= x + h; xx++) {
+      if (xx >= 0 && yy >= 0 && xx < W && yy < H) {
+        var p = (yy * W + xx) << 2;
+        sr += D[p]; sg += D[p + 1]; sb += D[p + 2]; n++;
+      }
+    }
+    return n ? [sr / n, sg / n, sb / n] : [255, 255, 255];
+  }
+
+  function gridXY(R, cols, rows, c, r) {
+    var t = (c - 3) / (cols - 7), v = (r - 3) / (rows - 7);
+    var tx = R.TL.x + (R.TR.x - R.TL.x) * t, ty = R.TL.y + (R.TR.y - R.TL.y) * t;
+    var bx = R.BL.x + (R.BR.x - R.BL.x) * t, by = R.BL.y + (R.BR.y - R.BL.y) * t;
+    return [tx + (bx - tx) * v, ty + (by - ty) * v];
+  }
+
+  function detectColorCal(D, W, H, R, cols, rows) {
+    if (cols < MIN_DIM_COLOR || rows < MIN_DIM_COLOR) return null;
+    var h = R.u >= 2 ? 1 : 0;
+    var cal = new Array(8), satOk = 0;
+    var rLo = 0, rHi = 0, gLo = 0, gHi = 0, bLo = 0, bHi = 0;
+    for (var k = 0; k < 8; k++) {
+      var p1 = gridXY(R, cols, rows, 8 + k * 2 + 0.5, 4.5);
+      var p2 = gridXY(R, cols, rows, cols - 24 + k * 2 + 0.5, rows - 5.5);
+      var c1 = rgbAt(D, W, H, p1[0], p1[1], h);
+      var c2 = rgbAt(D, W, H, p2[0], p2[1], h);
+      var rgb = [(c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2, (c1[2] + c2[2]) / 2];
+      cal[k] = rgb;
+      if (k & 4) rHi += rgb[0]; else rLo += rgb[0];
+      if (k & 2) gHi += rgb[1]; else gLo += rgb[1];
+      if (k & 1) bHi += rgb[2]; else bLo += rgb[2];
+      if (k >= 1 && k <= 6) {
+        var mx = Math.max(rgb[0], rgb[1], rgb[2]), mn = Math.min(rgb[0], rgb[1], rgb[2]);
+        if (mx - mn > 45) satOk++;
+      }
+    }
+    rLo /= 4; rHi /= 4; gLo /= 4; gHi /= 4; bLo /= 4; bHi /= 4;
+    if (satOk < 5 || (rHi - rLo) < 50 || (gHi - gLo) < 50 || (bHi - bLo) < 50) return null;
+    return { cal: cal, rThr: (rLo + rHi) / 2, gThr: (gLo + gHi) / 2, bThr: (bLo + bHi) / 2 };
+  }
+
+  function sampleColorGrid(D, W, H, R, cols, rows, calInfo, kernel, mode) {
+    var vals = new Uint8Array(cols * rows), cells = dataCells(cols, rows, 3);
+    var cal = calInfo.cal, rT = calInfo.rThr, gT = calInfo.gThr, bT = calInfo.bThr;
+    var tlx = R.TL.x, tly = R.TL.y, dtx = R.TR.x - tlx, dty = R.TR.y - tly;
+    var blx = R.BL.x, bly = R.BL.y, dbx = R.BR.x - blx, dby = R.BR.y - bly;
+    var invC = 1 / (cols - 7), invR = 1 / (rows - 7);
+    for (var i = 0; i < cells.length; i++) {
+      var idx = cells[i], r = (idx / cols) | 0, c = idx - r * cols;
+      var t = (c - 3) * invC, v = (r - 3) * invR;
+      var tx = tlx + dtx * t, ty = tly + dty * t;
+      var bx = blx + dbx * t, by = bly + dby * t;
+      var fx = tx + (bx - tx) * v, fy = ty + (by - ty) * v;
+      var rr, gg, bb;
+      if (kernel === 0) { // 1x1 center pixel
+        var px = Math.floor(fx), py = Math.floor(fy);
+        if (px >= 0 && py >= 0 && px < W && py < H) {
+          var p0 = (py * W + px) << 2;
+          rr = D[p0]; gg = D[p0 + 1]; bb = D[p0 + 2];
+        } else { rr = gg = bb = 255; }
+      } else if (kernel === 2) { // symmetric 2x2 inner core (ideal for 4px+ under YUV 4:2:0)
+        var x0 = Math.floor(fx - 0.5), y0 = Math.floor(fy - 0.5);
+        var sr2 = 0, sg2 = 0, sb2 = 0, n2 = 0;
+        for (var yy2 = y0; yy2 <= y0 + 1; yy2++) for (var xx2 = x0; xx2 <= x0 + 1; xx2++) {
+          if (xx2 >= 0 && yy2 >= 0 && xx2 < W && yy2 < H) {
+            var p2 = (yy2 * W + xx2) << 2;
+            sr2 += D[p2]; sg2 += D[p2 + 1]; sb2 += D[p2 + 2]; n2++;
+          }
+        }
+        if (n2) { rr = sr2 / n2; gg = sg2 / n2; bb = sb2 / n2; } else { rr = gg = bb = 255; }
+      } else { // 3x3 average (best for noisy / large cells)
+        var cx = Math.floor(fx), cy = Math.floor(fy);
+        var sr = 0, sg = 0, sb = 0, n = 0;
+        for (var yy = cy - 1; yy <= cy + 1; yy++) for (var xx = cx - 1; xx <= cx + 1; xx++) {
+          if (xx >= 0 && yy >= 0 && xx < W && yy < H) {
+            var p = (yy * W + xx) << 2;
+            sr += D[p]; sg += D[p + 1]; sb += D[p + 2]; n++;
+          }
+        }
+        if (n) { rr = sr / n; gg = sg / n; bb = sb / n; } else { rr = gg = bb = 255; }
+      }
+      if (mode === 'thresh') {
+        vals[idx] = (rr >= rT ? 4 : 0) | (gg >= gT ? 2 : 0) | (bb >= bT ? 1 : 0);
+      } else {
+        var best = 0, bestD = 1e9;
+        for (var k = 0; k < 8; k++) {
+          var dr = rr - cal[k][0], dg = gg - cal[k][1], db = bb - cal[k][2];
+          var d2 = dr * dr + dg * dg + db * db;
+          if (d2 < bestD) { bestD = d2; best = k; }
+        }
+        vals[idx] = best;
+      }
+    }
+    return vals;
+  }
+
   function sampleGrid(L, W, H, R, cols, rows, thr) {
     var bits = new Uint8Array(cols * rows), h = R.u >= 2.5 ? 1 : 0;
     for (var r = 0; r < rows; r++) {
@@ -381,9 +550,9 @@ var STX = (function () {
     return out;
   }
 
-  // Decode a single image. Returns {frame, rect, cols, rows} | {error, rect?}
+  // Decode a single image. Returns {frame, rect, cols, rows, color} | {error, rect?}
   function decodeImage(img) {
-    var W = img.width, H = img.height, L = toLuma(img), lastRect = null, lastErr = '未找到定位标记（四角的回字形方块）';
+    var W = img.width, H = img.height, D = img.data, L = toLuma(img), lastRect = null, lastErr = '未找到定位标记（四角的回字形方块）';
     var passes = [[128, 0], [128, 1], [96, 1], [160, 1]]; // [threshold, majority-filter]
     for (var ti = 0; ti < passes.length; ti++) {
       var thr = passes[ti][0], bin = new Uint8Array(W * H);
@@ -403,10 +572,22 @@ var STX = (function () {
           var cols = cs[a], rows = rs[b];
           if (tried[cols + 'x' + rows] || cols < MIN_DIM || rows < MIN_DIM || !(cols & 1) || !(rows & 1)) continue;
           tried[cols + 'x' + rows] = 1;
+          var calInfo = detectColorCal(D, W, H, R, cols, rows), frameErr = null;
+          if (calInfo) {
+            var ks = R.u >= 3.2 ? [2, 0, 1] : [0, 2];
+            var kNames = { 0: '1x1', 1: '3x3', 2: '2x2' };
+            var modes = ['nearest', 'thresh'];
+            for (var ki = 0; ki < ks.length; ki++) for (var mi = 0; mi < modes.length; mi++) {
+              var vals = sampleColorGrid(D, W, H, R, cols, rows, calInfo, ks[ki], modes[mi]);
+              var cfr = decodeGrid(vals, cols, rows, 3);
+              if (cfr && !cfr.error) return { frame: cfr, rect: R, cols: cols, rows: rows, color: true, method: modes[mi] + '+' + kNames[ks[ki]] };
+              if (cfr && cfr.error && !frameErr) frameErr = cfr.error;
+            }
+          }
           var bits = sampleGrid(L, W, H, R, cols, rows, thr);
-          var fr = decodeGrid(bits, cols, rows);
-          if (fr && !fr.error) return { frame: fr, rect: R, cols: cols, rows: rows };
-          lastErr = fr && fr.error ? fr.error : ('点阵 ' + cols + '×' + rows + ' 解码失败');
+          var fr = decodeGrid(bits, cols, rows, 1);
+          if (fr && !fr.error) return { frame: fr, rect: R, cols: cols, rows: rows, color: false, method: 'bw' };
+          lastErr = frameErr || (fr && fr.error) || ('点阵 ' + cols + '×' + rows + ' 解码失败');
           if (!lastRect) lastRect = { rect: R, cols: cols, rows: rows };
         }
       }
@@ -415,7 +596,7 @@ var STX = (function () {
   }
 
   return {
-    QUIET: QUIET, MIN_DIM: MIN_DIM, HDR: HDR, BLOCK: BLOCK,
+    QUIET: QUIET, MIN_DIM: MIN_DIM, MIN_DIM_COLOR: MIN_DIM_COLOR, HDR: HDR, BLOCK: BLOCK, PALETTE: PALETTE,
     rsEncode: rsEncode, rsDecode: rsDecode, crc32: crc32,
     cellKind: cellKind, blocksFor: blocksFor, payloadCap: payloadCap,
     encodeFrame: encodeFrame, decodeGrid: decodeGrid, decodeImage: decodeImage
