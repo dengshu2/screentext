@@ -306,6 +306,10 @@
     }
 
     // 4. Collapse consecutive identical or same-template lines + trim duplicate blank lines
+    //    Skip structured Markdown lines (tables, headings, list items) to avoid dropping Top-N rows
+    function isStructuredLine(line) {
+      return /^\s*(?:\||#{1,6}\s|[-*+]\s|\d+\.\s)/.test(line);
+    }
     function sig(line) {
       return line.trim()
         .replace(/\b[0-9a-f]{8,}\b/gi, '#')
@@ -320,8 +324,12 @@
         if (out.length && out[out.length - 1] !== '') out.push('');
         idx++; continue;
       }
+      if (isStructuredLine(cur)) {
+        out.push(cur);
+        idx++; continue;
+      }
       var k = sig(cur), j = idx + 1;
-      while (j < ls.length && ls[j].trim() && sig(ls[j]) === k) j++;
+      while (j < ls.length && ls[j].trim() && !isStructuredLine(ls[j]) && sig(ls[j]) === k) j++;
       if (j - idx >= 3) {
         out.push(ls[idx], '  ... [省略 ' + (j - idx - 2) + ' 行相似日志]', ls[j - 1]);
       } else {
