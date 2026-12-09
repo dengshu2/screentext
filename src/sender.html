@@ -80,6 +80,7 @@
       <input type="checkbox" id="auto-clean"> 自动精简日志
     </label>
     <button type="button" id="toggle-clean">更多精简</button>
+    <button type="button" id="clear-txt" disabled title="清空输入框内容（支持 Ctrl+Z 撤销）">清空</button>
   </div>
 
   <div id="cleaner" hidden>
@@ -144,6 +145,7 @@
     <button type="button" id="fs">全屏</button>
     <button type="button" id="prev">← 上一张</button>
     <button type="button" id="next">下一张 →</button>
+    <button type="button" id="back-clear" title="返回编辑页并清空内容，方便粘贴新内容（支持 Ctrl+Z 撤销）">返回并清空</button>
     <button type="button" id="back">返回编辑 (Esc)</button>
   </div>
 </div>
@@ -155,10 +157,12 @@
   var $ = function (id) { return document.getElementById(id); };
   var txt = $('txt'), stat = $('stat'), msg = $('msg'), show = $('show'), stage = $('stage'), cv = $('cv'), finfo = $('finfo');
   var cleaner = $('cleaner'), toggleClean = $('toggle-clean'), cStatus = $('c-status'), cUndo = $('c-undo');
-  var autoClean = $('auto-clean'), autoCleanLbl = $('auto-clean-lbl'), cleanTag = $('clean-tag'), quickUndo = $('quick-undo');
+  var autoClean = $('auto-clean'), autoCleanLbl = $('auto-clean-lbl'), cleanTag = $('clean-tag'), quickUndo = $('quick-undo'), clearBtn = $('clear-txt');
   var enc = new TextEncoder();
   var state = null;
   var origText = null, origBytes = 0, estTimer = null, estSeq = 0;
+  var undoStack = [], redoStack = [], MAX_HISTORY = 30;
+  var lastSnap = null, lastInputTime = 0, lastInputType = '', composing = false;
 
   ['mode', 'cell', 'ecc'].forEach(function (id) {
     try { var v = localStorage.getItem('stx-' + id); if (v && $(id).querySelector('option[value="' + v + '"]')) $(id).value = v; } catch (e) {}
@@ -241,9 +245,14 @@
   var RE_LVL_LINE = /\[(INFO|WARN|WARNING|ERROR|DEBUG|TRACE|FATAL)\]|\b(INFO|WARN|ERROR|FATAL)\s+[\w.$#()-]+:/i;
 
   function looksLikeLog(text) {
-    var lines = text.split(/\r?\n/).filter(function (l) { return l.trim().length > 0; });
+    var lines = text.replace(RE_ANSI, '').split(/\r?\n/).filter(function (l) { return l.trim().length > 0; });
     if (lines.length < 8) return false;
-    var sample = lines.slice(0, 200), ts = 0, lv = 0, brk = Object.create(null);
+    var sample = lines.length <= 200 ? lines : [];
+    if (!sample.length) {
+      var step = lines.length / 200;
+      for (var s = 0; s < 200; s++) sample.push(lines[Math.floor(s * step)]);
+    }
+    var ts = 0, lv = 0, brk = Object.create(null);
     for (var i = 0; i < sample.length; i++) {
       var l = sample[i];
       if (RE_TS_START.test(l)) ts++;
@@ -340,6 +349,72 @@
     return out.join('\n').trim();
   }
 
+  function syncClearBtn() {
+    clearBtn.disabled = !txt.value;
+  }
+
+  function captureState() {
+    return {
+      val: txt.value,
+      start: typeof txt.selectionStart === 'number' ? txt.selectionStart : txt.value.length,
+      end: typeof txt.selectionEnd === 'number' ? txt.selectionEnd : txt.value.length,
+      origText: origText,
+      origBytes: origBytes,
+      tagText: cleanTag.hidden ? '' : cleanTag.textContent,
+      statusText: cStatus.textContent
+    };
+  }
+
+  function pushUndo(snap) {
+    if (!snap) return;
+    var top = undoStack.length ? undoStack[undoStack.length - 1] : null;
+    if (top && top.val === snap.val && top.origText === snap.origText && top.tagText === snap.tagText) return;
+    undoStack.push(snap);
+    if (undoStack.length > MAX_HISTORY) undoStack.shift();
+    redoStack.length = 0;
+  }
+
+  function applyState(snap) {
+    txt.value = snap.val;
+    origText = snap.origText;
+    origBytes = snap.origBytes;
+    if (origText !== null && snap.tagText) {
+      cleanTag.textContent = snap.tagText;
+      cleanTag.hidden = false;
+      quickUndo.hidden = false;
+      cUndo.disabled = false;
+      cStatus.textContent = snap.statusText || snap.tagText;
+    } else {
+      cUndo.disabled = origText === null;
+      cStatus.textContent = snap.statusText || '';
+      cleanTag.hidden = true;
+      quickUndo.hidden = true;
+    }
+    syncClearBtn();
+    try {
+      txt.focus();
+      txt.setSelectionRange(snap.start, snap.end);
+    } catch (e) {}
+    lastSnap = captureState();
+    lastInputTime = 0;
+    lastInputType = '';
+    scheduleEstimate();
+  }
+
+  function undoEdit() {
+    if (!undoStack.length) return;
+    redoStack.push(captureState());
+    if (redoStack.length > MAX_HISTORY) redoStack.shift();
+    applyState(undoStack.pop());
+  }
+
+  function redoEdit() {
+    if (!redoStack.length) return;
+    undoStack.push(captureState());
+    if (undoStack.length > MAX_HISTORY) undoStack.shift();
+    applyState(redoStack.pop());
+  }
+
   function clearSnapshot() {
     origText = null; origBytes = 0;
     cUndo.disabled = true; cStatus.textContent = '';
@@ -356,10 +431,28 @@
     cUndo.disabled = false;
   }
 
+  function clearAll() {
+    if (!txt.value) { try { txt.focus(); } catch (e) {} return; }
+    pushUndo(captureState());
+    txt.value = '';
+    clearSnapshot();
+    syncClearBtn();
+    lastSnap = captureState();
+    lastInputTime = 0;
+    lastInputType = '';
+    scheduleEstimate();
+    try { txt.focus(); } catch (e) {}
+  }
+
   function restoreOriginal() {
     if (origText === null) return;
+    pushUndo(captureState());
     txt.value = origText;
     clearSnapshot();
+    syncClearBtn();
+    lastSnap = captureState();
+    lastInputTime = 0;
+    lastInputType = '';
     scheduleEstimate();
   }
 
@@ -369,18 +462,103 @@
     var after = fn(before);
     if (after === null) { if (emptyHint) cStatus.textContent = emptyHint; return false; }
     if (after === before) { if (emptyHint) cStatus.textContent = '内容无变化'; return false; }
+    pushUndo(captureState());
     if (origText === null) { origText = before; origBytes = enc.encode(before).length; }
     txt.value = after;
     setCleanSummary(tagLabel || '已精简', enc.encode(after).length);
+    syncClearBtn();
+    lastSnap = captureState();
+    lastInputTime = 0;
+    lastInputType = '';
     scheduleEstimate();
     return true;
   }
 
   function tryAutoClean() {
-    if (!autoClean.checked || !txt.value) return;
-    if (!looksLikeLog(txt.value)) return;
-    applyClean(smartCleanLog, null, '已自动精简');
+    if (!autoClean.checked || !txt.value) return false;
+    if (!looksLikeLog(txt.value)) return false;
+    return applyClean(smartCleanLog, null, '已自动精简');
   }
+
+  var pendingPaste = null;
+
+  function applyAutoCleanPaste(beforeSel, pasted, afterSel, replacingAll, preSnap) {
+    if (!pasted) return false;
+    if (replacingAll) {
+      beforeSel = '';
+      afterSel = '';
+      clearSnapshot();
+    }
+    if (!autoClean.checked) {
+      if (!replacingAll) clearSnapshot();
+      return false;
+    }
+    if (!looksLikeLog(pasted)) {
+      if (!replacingAll) clearSnapshot();
+      return false;
+    }
+    var cleaned = smartCleanLog(pasted);
+    if (cleaned === null) {
+      if (!replacingAll) clearSnapshot();
+      return false;
+    }
+    if (!replacingAll && beforeSel) {
+      var leadNl = (pasted.match(/^\n+/) || [''])[0];
+      if (leadNl) cleaned = leadNl + cleaned;
+      else if (beforeSel.charAt(beforeSel.length - 1) !== '\n') cleaned = '\n' + cleaned;
+    }
+    if (!replacingAll && afterSel) {
+      var trailNl = (pasted.match(/\n+$/) || [''])[0];
+      if (trailNl) cleaned = cleaned + trailNl;
+      else if (afterSel.charAt(0) !== '\n') cleaned = cleaned + '\n';
+    }
+    if (cleaned === pasted) {
+      if (!replacingAll) clearSnapshot();
+      return false;
+    }
+    var rawFull = beforeSel + pasted + afterSel;
+    var newVal = beforeSel + cleaned + afterSel;
+    var rawPos = beforeSel.length + pasted.length;
+    pushUndo(preSnap || lastSnap || captureState());
+    pushUndo({
+      val: rawFull,
+      start: rawPos,
+      end: rawPos,
+      origText: null,
+      origBytes: 0,
+      tagText: '',
+      statusText: ''
+    });
+    origText = rawFull;
+    origBytes = enc.encode(rawFull).length;
+    txt.value = newVal;
+    var pos = beforeSel.length + cleaned.length;
+    try { txt.setSelectionRange(pos, pos); } catch (e) {}
+    setCleanSummary('已自动精简', enc.encode(newVal).length);
+    syncClearBtn();
+    lastSnap = captureState();
+    lastInputTime = 0;
+    lastInputType = '';
+    scheduleEstimate();
+    return true;
+  }
+
+  function handlePendingPaste(pp) {
+    var val = txt.value;
+    if (val === pp.prevVal) return false;
+    var bSel = pp.beforeSel, aSel = pp.afterSel, pasted = val;
+    if (val.length >= bSel.length + aSel.length &&
+        val.slice(0, bSel.length) === bSel &&
+        (aSel.length === 0 || val.slice(val.length - aSel.length) === aSel)) {
+      pasted = val.slice(bSel.length, val.length - aSel.length);
+    } else {
+      bSel = ''; aSel = '';
+    }
+    return applyAutoCleanPaste(bSel, pasted, aSel, pp.replacingAll, pp.preSnap);
+  }
+
+  lastSnap = captureState();
+  syncClearBtn();
 
   // ---------- Live estimate ----------
   function scheduleEstimate() {
@@ -417,18 +595,78 @@
     }, 180);
   }
 
-  txt.addEventListener('paste', function () {
-    var replacingAll = !txt.value || (txt.selectionStart === 0 && txt.selectionEnd === txt.value.length);
-    if (replacingAll) clearSnapshot();
-    if (autoClean.checked) {
-      setTimeout(function () { tryAutoClean(); }, 0);
+  txt.addEventListener('compositionstart', function () { composing = true; });
+  txt.addEventListener('compositionend', function () {
+    composing = false;
+    if (lastSnap && txt.value !== lastSnap.val) {
+      pushUndo(lastSnap);
+      lastSnap = captureState();
+      lastInputTime = Date.now();
+      lastInputType = 'composition';
     }
   });
 
-  txt.addEventListener('input', function () {
-    if (!txt.value) clearSnapshot();
+  txt.addEventListener('paste', function (e) {
+    var preSnap = captureState();
+    var prevVal = txt.value;
+    var selStart = preSnap.start;
+    var selEnd = preSnap.end;
+    var beforeSel = prevVal.slice(0, selStart);
+    var afterSel = prevVal.slice(selEnd);
+    var replacingAll = !beforeSel.trim() && !afterSel.trim();
+    var cd = e.clipboardData || window.clipboardData;
+    if (cd && typeof cd.getData === 'function') {
+      var pasted = cd.getData('text/plain');
+      if (!pasted) pasted = cd.getData('Text') || '';
+      if (!pasted) return;
+      pasted = pasted.replace(/\r\n?/g, '\n');
+      pendingPaste = null;
+      if (applyAutoCleanPaste(beforeSel, pasted, afterSel, replacingAll, preSnap)) {
+        e.preventDefault();
+      }
+      return;
+    }
+    var pp = { prevVal: prevVal, beforeSel: beforeSel, afterSel: afterSel, replacingAll: replacingAll, preSnap: preSnap };
+    pendingPaste = pp;
+    setTimeout(function () {
+      if (pendingPaste === pp) {
+        pendingPaste = null;
+        handlePendingPaste(pp);
+      }
+    }, 0);
+  });
+
+  txt.addEventListener('input', function (e) {
+    if (pendingPaste) {
+      var pp = pendingPaste;
+      pendingPaste = null;
+      if (handlePendingPaste(pp)) return;
+    } else if (e && e.inputType === 'insertFromDrop' && autoClean.checked) {
+      if (lastSnap && txt.value !== lastSnap.val) pushUndo(lastSnap);
+      clearSnapshot();
+      lastSnap = captureState();
+      if (tryAutoClean()) return;
+    }
+    if (!txt.value.trim()) clearSnapshot();
+    syncClearBtn();
+    if (!composing) {
+      var inType = (e && e.inputType) || '';
+      var now = Date.now();
+      if (lastSnap && txt.value !== lastSnap.val) {
+        var mergeInsert = inType === 'insertText' && lastInputType === 'insertText' && (now - lastInputTime) < 700 && !(e && e.data === '\n');
+        var mergeDelete = inType.indexOf('delete') === 0 && lastInputType === inType && (now - lastInputTime) < 700;
+        if (!mergeInsert && !mergeDelete) pushUndo(lastSnap);
+        lastSnap = captureState();
+        lastInputTime = now;
+        lastInputType = inType;
+      } else {
+        lastSnap = captureState();
+      }
+    }
     scheduleEstimate();
   });
+
+  clearBtn.addEventListener('click', clearAll);
 
   autoClean.addEventListener('change', function () {
     syncAutoStyle();
@@ -605,8 +843,14 @@
     }).finally(function () { $('go').disabled = false; });
   });
 
-  function back() { show.hidden = true; state = null; scheduleEstimate(); }
-  $('back').addEventListener('click', back);
+  function back(clearAfter) {
+    show.hidden = true;
+    state = null;
+    if (clearAfter) clearAll();
+    else { scheduleEstimate(); try { txt.focus(); } catch (e) {} }
+  }
+  $('back').addEventListener('click', function () { back(false); });
+  $('back-clear').addEventListener('click', function () { back(true); });
   $('prev').addEventListener('click', function () { if (state && state.cur > 0) { state.cur--; draw(); } });
   $('next').addEventListener('click', function () { if (state && state.cur < state.frames.length - 1) { state.cur++; draw(); } });
   $('fs').addEventListener('click', function () {
@@ -617,10 +861,22 @@
     if (!show.hidden && state) setTimeout(function () { try { layout(); } catch (e) {} }, 100);
   });
   document.addEventListener('keydown', function (e) {
-    if (show.hidden) return;
-    if (e.key === 'Escape' && !document.fullscreenElement) back();
-    else if (e.key === 'ArrowLeft') $('prev').click();
-    else if (e.key === 'ArrowRight') $('next').click();
+    if (!show.hidden) {
+      if (e.key === 'Escape' && !document.fullscreenElement) back(false);
+      else if (e.key === 'ArrowLeft') $('prev').click();
+      else if (e.key === 'ArrowRight') $('next').click();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      var tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' && e.target !== autoClean) return;
+      var k = (e.key || '').toLowerCase();
+      if (k === 'z' && !e.shiftKey) {
+        if (undoStack.length) { e.preventDefault(); undoEdit(); }
+      } else if ((k === 'z' && e.shiftKey) || (k === 'y' && !e.shiftKey)) {
+        if (redoStack.length) { e.preventDefault(); redoEdit(); }
+      }
+    }
   });
   var rt;
   window.addEventListener('resize', function () {
