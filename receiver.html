@@ -739,27 +739,149 @@ var STX = (function () {
   }
   function kb(n) { return n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB'; }
 
-  function sanitizeTag(s) {
-    return s.replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').trim().replace(/\s+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20);
+  function sanitizeTag(s, maxLen) {
+    maxLen = maxLen || 36;
+    if (!s) return '';
+    var cleaned = s
+      .replace(/^\s*(?:#!\/[^\s]+|#+|\/\/+|--+|\/\*+|\*+\/|\*+)\s*/, '')
+      .replace(/[\\/:*?"<>|$()={}\[\]'`;,!@#%^&+~|（）【】《》：；，。、“”‘’！？·\r\n\t]+/g, ' ')
+      .trim()
+      .replace(/\s+/g, '_')
+      .replace(/^[_.-]+|[_.-]+$/g, '');
+    if (cleaned.length <= maxLen) return cleaned;
+    var cut = cleaned.slice(0, maxLen);
+    var lastSep = Math.max(cut.lastIndexOf('_'), cut.lastIndexOf('-'));
+    if (lastSep >= Math.floor(maxLen * 0.5)) cut = cut.slice(0, lastSep);
+    return cut.replace(/^[_.-]+|[_.-]+$/g, '');
+  }
+
+  function shortTableName(raw) {
+    if (!raw) return '';
+    var t = raw.replace(/[`'"]/g, '').trim();
+    if (!t || /^\$|^[0-9]+$/.test(t)) return '';
+    var parts = t.split('.');
+    return sanitizeTag(parts[parts.length - 1], 36);
+  }
+
+  function extractEntityTag(text) {
+    var m;
+    // 1. Spark --name <app_name>
+    m = text.match(/--name\s+['"]?([A-Za-z0-9_.\-\u4e00-\u9fa5]{2,60})['"]?/);
+    if (m) return sanitizeTag(m[1], 36);
+    // 2. SQL write/DDL target table
+    m = text.match(/\b(?:INSERT\s+(?:OVERWRITE|INTO)\s+(?:TABLE\s+)?|CREATE\s+(?:EXTERNAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|ALTER\s+TABLE\s+)(`?[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?`?)/i);
+    if (m) {
+      var tbl = shortTableName(m[1]);
+      if (tbl) return tbl;
+    }
+    // 3. Common table variable assignment in Scala/Python/Shell
+    m = text.match(/\b(?:targetTable|fullTableName|table_name|TABLE_NAME|TARGET_TABLE)\s*(?::\s*String\s*)?=\s*['"]([A-Za-z_][A-Za-z0-9_.]*)['"]/);
+    if (m) {
+      var vtbl = shortTableName(m[1]);
+      if (vtbl) return vtbl;
+    }
+    // 4. First SQL FROM table (skip CTE-like short aliases only if a db.table exists)
+    m = text.match(/\bFROM\s+(`?[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*`?)/i);
+    if (m) {
+      var ftbl = shortTableName(m[1]);
+      if (ftbl) return ftbl;
+    }
+    // 5. Meaningful leading comment/heading (skip shebang, separator lines, generic comment boilerplate)
+    var lines = text.split(/\r?\n/);
+    for (var i = 0; i < Math.min(lines.length, 6); i++) {
+      var ln = lines[i].trim();
+      if (!ln || /^#!/.test(ln) || /^[#\/=\-*_~\s]{3,}$/.test(ln)) continue;
+      if (/^(?:#+|\/\/+|--+)\s*\S/.test(ln)) {
+        var ctag = sanitizeTag(ln, 28);
+        if (ctag && ctag.length >= 2 && !/^(?:SPARK_SQL_SCRIPT|coding|-\*-)/i.test(ctag)) return ctag;
+      } else {
+        break;
+      }
+    }
+    return '';
+  }
+
+  function isRealLog(text, head) {
+    var lines = head.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean).slice(0, 60);
+    if (!lines.length) return false;
+    var logLineRe = /^(?:\d{2,4}[-\/]\d{2}[-\/]\d{2}[ T]\d{2}:\d{2}:\d{2}|\d{2}:\d{2}:\d{2}[.,]\d{3}\s|\[(?:INFO|WARN|WARNING|ERROR|FATAL|DEBUG|TRACE|STEP|CHECK|PASS|FAIL|DONE)\]\s|(?:INFO|WARN|ERROR|FATAL)\s+[A-Za-z0-9_.$]+:|SLF4J:|log4j:)/;
+    var logCount = 0;
+    for (var i = 0; i < lines.length; i++) if (logLineRe.test(lines[i])) logCount++;
+    if (logCount >= 2 || (logCount === 1 && logLineRe.test(lines[0]))) return true;
+    var hasStack = /^\s*(?:at\s+[A-Za-z0-9_.$]+\([^)]*\)|Caused by:|Traceback \(most recent call last\):|\.\.\.\s+\d+\s+more)/m.test(text);
+    if (hasStack) {
+      var looksLikeCode = /^#!\/|\bSPARK_SQL_SCRIPT\s*=|\bcat\s+<<\s*['"]?[A-Z_]+['"]?|^\s*(?:import\s+(?:java|org|scala)\.|def\s+\w+\s*\(|class\s+\w+)/m.test(head);
+      if (!looksLikeCode) return true;
+    }
+    return false;
   }
 
   function suggestName(text, stamp) {
     stamp = stamp || localStamp();
     var trimmed = text.trim();
     if (!trimmed) return 'screentext-' + stamp + '.txt';
-    var head = trimmed.slice(0, 4000);
+    var head = trimmed.slice(0, 6000);
+
+    // 1. Spark physical plan
     if (/==\s*Physical Plan\s*==/i.test(head)) return stamp + '_physical_plan.txt';
+
+    // 2. Valid JSON
     if ((trimmed[0] === '{' || trimmed[0] === '[') && trimmed.length < 500000) {
       try { JSON.parse(trimmed); return stamp + '.json'; } catch (e) {}
     }
-    var hasErr = /\b(ERROR|FATAL|Exception|Traceback|OutOfMemoryError)\b|Caused by:/.test(text);
-    var hasLog = /\[(INFO|WARN|ERROR|DEBUG)\]|\b\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(head);
-    if (hasLog) return stamp + (hasErr ? '_error.log' : '_log.log');
-    if (hasErr) return stamp + '_error.log';
-    if (/^\s*(WITH\b|SELECT\b|CREATE\s+(?:EXTERNAL\s+)?TABLE\b|INSERT\s+(?:INTO|OVERWRITE)\b|ALTER\s+TABLE\b)/i.test(head)) return stamp + '_query.sql';
-    if (/^#!\/bin\/(ba)?sh|\bspark-submit\b/m.test(head)) return stamp + '_script.sh';
-    var firstLine = (trimmed.split(/\r?\n/).find(function (l) { return l.trim().length > 0; }) || '');
-    var tag = sanitizeTag(firstLine);
+
+    // 3. Real runtime logs / stack traces (strictly distinguished from source code containing catch/echo ERROR)
+    if (isRealLog(trimmed, head)) {
+      var hasErr = /(?:^|\s)(?:ERROR|FATAL)(?:\s|:|\])|\b(?:OutOfMemoryError|SparkException|AnalysisException|Py4JJavaError|NullPointerException|RuntimeException)\b|Caused by:|Traceback \(most recent call last\):/m.test(trimmed);
+      var appMatch = trimmed.match(/\b(application_\d+_\d+)\b/);
+      var prefix = appMatch ? (stamp + '_' + appMatch[1]) : stamp;
+      return prefix + (hasErr ? '_error.log' : '_log.log');
+    }
+
+    // 4. Shell / Spark batch scripts
+    var isShell = /^#!\/(?:usr\/bin\/env\s+)?(?:ba|z|da)?sh\b/m.test(head) ||
+      /(?:^|\n)\s*[A-Z_][A-Z0-9_]*=\$\(cat\s+<</.test(head) ||
+      /\b(?:spark-submit|spark-shell|spark3_scala_cli|kinit\s+-kt|hdfs\s+dfs|beeline\b|hive\s+-[Se])/.test(trimmed) ||
+      /cat\s+<<\s*['"]?[A-Z_]+['"]?\s*>/.test(head);
+    if (isShell) {
+      var shTag = extractEntityTag(trimmed);
+      var isDropPart = /\bDROP\s+(?:IF\s+EXISTS\s+)?PARTITION\b/i.test(trimmed) && !/\bINSERT\s+(?:OVERWRITE|INTO)\b/i.test(trimmed);
+      if (shTag && isDropPart && !/drop|clean|part/i.test(shTag)) shTag += '_drop_part';
+      return stamp + '_' + (shTag || (isDropPart ? 'drop_part' : 'script')) + '.sh';
+    }
+
+    // 5. SQL queries / DDL
+    var sqlHead = head.replace(/^(?:\s*--[^\r\n]*\r?\n)+/, '');
+    if (/^\s*(?:WITH\b|SELECT\b|CREATE\s+(?:EXTERNAL\s+|TEMP(?:ORARY)?\s+)?(?:TABLE|VIEW)\b|INSERT\s+(?:INTO|OVERWRITE)\b|ALTER\s+TABLE\b|DROP\s+TABLE\b|SHOW\s+(?:PARTITIONS|TABLES|CREATE)\b|DESCRIBE\b|EXPLAIN\b)/i.test(sqlHead)) {
+      var sqlTag = extractEntityTag(trimmed);
+      return stamp + '_' + (sqlTag || 'query') + '.sql';
+    }
+
+    // 6. Python scripts
+    if (/^#!\/(?:usr\/bin\/env\s+)?python/m.test(head) ||
+      (/^\s*(?:from\s+\w+\s+import\s+|import\s+(?:os|sys|re|json|math|time|datetime|pathlib|subprocess|pandas|numpy|pyspark)\b|def\s+\w+\s*\()/m.test(head) && !/^\s*import\s+(?:java|org|scala)\./m.test(head))) {
+      var pyTag = extractEntityTag(trimmed);
+      return stamp + '_' + (pyTag || 'script') + '.py';
+    }
+
+    // 7. Scala / Spark snippets
+    if (/^\s*import\s+(?:org\.apache\.spark|java\.|scala\.)/m.test(head) || /\bspark\.sql\s*\(/.test(head)) {
+      var scTag = extractEntityTag(trimmed);
+      return stamp + '_' + (scTag || 'spark') + '.scala';
+    }
+
+    // 8. Markdown documents
+    if (/^#{1,3}\s+\S/.test(trimmed) && (/\n#{1,4}\s+\S/.test(head) || /\n\s*[-*]\s+\S/.test(head) || /\n\|[-:| ]+\|/.test(head))) {
+      var mdTitle = sanitizeTag(trimmed.split(/\r?\n/)[0], 28);
+      return stamp + '_' + (mdTitle || 'doc') + '.md';
+    }
+
+    // 9. Plain text fallback: first meaningful non-divider line
+    var firstLine = (trimmed.split(/\r?\n/).find(function (l) {
+      var s = l.trim();
+      return s.length > 0 && !/^[=\-*_~#]{3,}$/.test(s);
+    }) || '');
+    var tag = sanitizeTag(firstLine, 24);
     return tag ? (stamp + '_' + tag + '.txt') : ('screentext-' + stamp + '.txt');
   }
 

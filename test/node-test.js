@@ -97,3 +97,84 @@ for (const [cell,cols,rows,opts,label] of [
   console.log(`[C8 ${label}] cell=${cell} ${cols}x${rows} cap=${cap}B ->`, ok?'OK':'FAIL', res.error||'', res.frame?`corrected=${res.frame.corrected} ${res.method}`:'', dt+'ms');
   if(!ok) process.exitCode = 1;
 }
+
+// suggestName tests (extracted directly from src/receiver.html)
+{
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const html = fs.readFileSync(path.join(__dirname, '../src/receiver.html'), 'utf8');
+  const m = html.match(/function sanitizeTag\([\s\S]*?\n  function addLog\(/);
+  if (!m) throw new Error('failed to extract suggestName from src/receiver.html');
+  const snippet = m[0].replace(/\n  function addLog\($/, '\n;module.exports = { suggestName, sanitizeTag };');
+  const sandbox = { module: { exports: {} }, localStamp: () => '20261210-110000' };
+  vm.runInNewContext(snippet, sandbox);
+  const { suggestName } = sandbox.module.exports;
+  const stamp = '20261210-110000';
+  const cases = [
+    [
+      'legacy-bdoc-spark-gen',
+      `SPARK_SQL_SCRIPT=$(cat << 'EOF'\nspark.sql("INSERT OVERWRITE TABLE ydy_dw_db01.dw_user_msisdn_status_df SELECT 1")\nEOF\n)\nSPARK_CONF="--name dw_user_msisdn_status_df"\nsh /home/x/spark3_scala_cli_user03_client.sh "$SPARK_CONF" "$SPARK_SQL_SCRIPT"`,
+      '20261210-110000_dw_user_msisdn_status_df.sh'
+    ],
+    [
+      'legacy-bdoc-drop-part-with-catch-exception',
+      `# SPARK_SQL_SCRIPT\nSPARK_SQL_SCRIPT=$(cat << 'EOF'\nval fullTableName = "ydy_dw_db01.dw_user_msisdn_status_df"\ntry { spark.sql("ALTER TABLE " + fullTableName + " DROP IF EXISTS PARTITION (dt='20250101');") } catch { case e: Exception => println(e) }\nEOF\n)\nSPARK_CONF="--name dw_user_msisdn_status_df"\nsh /home/x/spark3_scala_cli_user03_client.sh "$SPARK_CONF" "$SPARK_SQL_SCRIPT"`,
+      '20261210-110000_dw_user_msisdn_status_df_drop_part.sh'
+    ],
+    [
+      'modern-spark-shell-with-echo-error',
+      `#!/bin/bash\nkinit -kt /home/tysc/keytab/a.keytab a@X\nif [ $? -ne 0 ]; then\n  echo "[ERROR] Kerberos认证失败"\nfi\nspark-shell --name dw_rh_user_terminal_di -i /tmp/a.scala`,
+      '20261210-110000_dw_rh_user_terminal_di.sh'
+    ],
+    [
+      'real-spark-error-log',
+      `26/12/10 10:20:01 INFO SparkContext: Submitted application application_1760000000000_12345\n26/12/10 10:25:12 ERROR YarnScheduler: Lost executor 4\nCaused by: java.lang.OutOfMemoryError: Java heap space\n\tat org.apache.spark.sql.execution.UnsafeRow.copy(UnsafeRow.java:100)`,
+      '20261210-110000_application_1760000000000_12345_error.log'
+    ],
+    [
+      'real-info-log',
+      `[INFO] 开始生成表\n[INFO] 处理完成，耗时 12s`,
+      '20261210-110000_log.log'
+    ],
+    [
+      'sql-insert',
+      `-- 日常口径\nWITH t1 AS (SELECT 1)\nINSERT OVERWRITE TABLE ydy_dw_db01.dw_demo_di\nSELECT * FROM t1`,
+      '20261210-110000_dw_demo_di.sql'
+    ],
+    [
+      'python-with-exception',
+      `import os\ndef run():\n    try:\n        pass\n    except Exception as e:\n        print(e)\n`,
+      '20261210-110000_script.py'
+    ],
+    [
+      'physical-plan',
+      `== Physical Plan ==\n*(1) Project [msisdn#1]\n+- FileScan orc ydy_dw_db01.dw_demo`,
+      '20261210-110000_physical_plan.txt'
+    ],
+    [
+      'json-payload',
+      `{"app": "screentext", "ok": true}`,
+      '20261210-110000.json'
+    ],
+    [
+      'markdown-doc',
+      `# 号码状态模型评估\n\n## 背景\n- 覆盖率 80%`,
+      '20261210-110000_号码状态模型评估.md'
+    ],
+    [
+      'plain-text-sanitize',
+      `===\n[会议纪要] 2026/12/10: 号码状态(80%->90%)`,
+      '20261210-110000_会议纪要_2026_12_10_号码状态_80.txt'
+    ]
+  ];
+  let pass = 0;
+  for (const [label, text, expected] of cases) {
+    const got = suggestName(text, stamp);
+    const ok = got === expected;
+    if (ok) pass++;
+    else {
+      console.error(`[suggestName FAIL] ${label}: expected=${expected}, got=${got}`);
+      process.exitCode = 1;
+    }
+  }
+  console.log(`[suggestName] ${pass}/${cases.length} passed`);
+}
